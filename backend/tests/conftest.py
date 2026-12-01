@@ -86,3 +86,29 @@ def register(client, email: str | None = None, role: str = "student", name: str 
     assert res.status_code == 201, res.text
     body = res.json()
     return body["token"], body["user"]
+
+
+def create_ws(client, token: str, name: str = "Team", project_role: str = "PM") -> dict:
+    res = client.post("/api/v1/workspaces", headers=auth(token),
+                      json={"name": name, "courseCode": "PjM 101", "projectRole": project_role})
+    assert res.status_code == 201, res.text
+    return res.json()
+
+
+def join(client, token: str, code: str, project_role: str | None = "DEV"):
+    body = {"inviteCode": code}
+    if project_role:
+        body["projectRole"] = project_role
+    return client.post("/api/v1/workspaces/join", headers=auth(token), json=body)
+
+
+def team(client, size: int = 3):
+    """Owner + (size-1) members. Returns (ws, [(token, user), ...]) with the owner first."""
+    owner = register(client)
+    ws = create_ws(client, owner[0])
+    people = [owner]
+    for _ in range(size - 1):
+        p = register(client)
+        assert join(client, p[0], ws["inviteCode"]).status_code == 200
+        people.append(p)
+    return ws, people
