@@ -1,0 +1,120 @@
+# TaskPulse — API Contract (v1)
+
+Формальная спецификация: [`openapi.yaml`](openapi.yaml). Её можно открыть в https://editor.swagger.io.
+В этом документе описаны правила, которых не видно из схемы, и объяснение, почему они такие.
+
+Базовый URL: `/api/v1`. Формат JSON. Авторизация: `Authorization: Bearer <token>`.
+
+## 1. Объём
+
+| Фича из Project Charter | Приоритет | Эндпоинты |
+|---|---|---|
+| User Auth & Profiles | Must | `POST /auth/register`, `POST /auth/login`, `POST /auth/logout`, `GET/PATCH /me` |
+| Group Workspace Creation | Must | `GET/POST /workspaces`, `POST /workspaces/join`, `GET/PATCH /workspaces/{id}`, `GET /workspaces/{id}/members`, `PATCH /workspaces/{id}/members/me` |
+| Kanban Task Board | Must | `GET/POST /workspaces/{id}/tasks`, `PATCH/DELETE /workspaces/{id}/tasks/{taskId}` |
+| RACI Role Assignment | Must | поле `raci` у задачи |
+| Due Date & Deadline Highlight | Must | поле `dueDate` у задачи; подсветка просрочки считается на клиенте |
+| Peer Review Module | Should | `POST /peer-reviews`, `GET /peer-reviews/mine`, `GET /peer-reviews/summary` |
+| Instructor Monitoring View | Should | отдельных эндпоинтов нет: роль `observer` и те же GET-запросы |
+| Automated Reminders | Should | API не нужен: это фоновая задача бэкенда (см. §6) |
+
+Вне контракта по Charter (Out of Scope): ICS, вложения, интеграция с GitHub, шаблоны, мобильное приложение.
+
+## 2. Роли и права
+
+Два независимых уровня:
+
+- **`accountRole`** (аккаунт): `student` или `instructor`. Задаётся при регистрации.
+- **`memberRole`** (в конкретном workspace): `owner` (создатель), `member` (вступивший студент), `observer` (преподаватель).
+- **`projectRole`** (роль в команде, только для информации): `PM | DEV | UX | QA | OTHER`. У observer это `null`.
+
+| Действие | owner | member | observer |
+|---|:-:|:-:|:-:|
+| Видеть workspace, участников, задачи | ✅ | ✅ | ✅ |
+| Создавать, менять, удалять задачи | ✅ | ✅ | ❌ `READ_ONLY_OBSERVER` |
+| Менять name / currentSprint workspace | ✅ | ✅ | ❌ |
+| Оставлять peer review | ✅ | ✅ | ❌ |
+| Видеть анонимные комментарии peer review | ❌ | ❌ | ✅ |
+
+Создать workspace может только `student` (`FORBIDDEN` для instructor).
+
+**Чужой workspace = 404, а не 403.** Не-участник не должен узнать даже о том, что workspace существует.
+
+## 3. Бизнес-правила (сервер обязан их проверять, клиенту не доверяет)
+
+1. **Места в команде:** `maxMembers = 6`. Считаются owner и members, observers места не занимают. 7-й студент получает `409 WORKSPACE_FULL`. Минимум в 2 человека (из Charter) — это рекомендация, а не блокировка: группа собирается постепенно.
+2. **Invite code:** формат `TP-XXXX`, алфавит без похожих символов (`ABCDEFGHJKLMNPQRSTUVWXYZ23456789`), уникален, при вводе нечувствителен к регистру. Генерирует только сервер.
+3. **Повторный join** в свой же workspace — не ошибка: `200` и workspace.
+4. **RACI:** ровно один R и ровно один A. Все id (R, A, C, I) должны быть owner/member этого workspace. Observer не может быть исполнителем. Дубликаты в C/I запрещены. Нарушение даёт `422 VALIDATION_ERROR`, в `details` поле `raci`.
+5. **dueDate обязателен** (Must-фича из Charter). Формат `YYYY-MM-DD`, в прошлом допустим: просроченная задача остаётся валидной.
+6. **completedAt** ставит сервер при переходе в `done` и сбрасывает при выходе из `done`. Клиент его не присылает. Это пригодится для burndown/burnup и ICS (§6).
+7. **Удаление участника из workspace** в MVP не предусмотрено. Если оно появится, задачи, где он R/A, нужно переназначить.
+8. **Peer review:**
+   - себя оценить нельзя: `422 SELF_REVIEW`;
+   - только одна оценка на пару (reviewer → reviewee) за спринт: `409 ALREADY_REVIEWED`;
+   - оценки неизменяемы;
+   - reviewee — owner/member этого workspace;
+   - `sprint` по умолчанию равен `workspace.currentSprint`;
+   - в `summary` никогда нет reviewer id. Студенты видят только средние, observer видит ещё и комментарии.
+
+## 4. Ошибки
+
+Всегда одинаковый формат:
+
+```json
+{ "error": { "code": "VALIDATION_ERROR", "message": "Title is required", "details": { "title": "Required" } } }
+```
+
+| HTTP | code | Когда |
+|---|---|---|
+| 401 | `UNAUTHORIZED` | нет токена или он истёк → клиент выкидывает на экран входа |
+| 401 | `INVALID_CREDENTIALS` | неверный email/пароль (не уточняем, что именно неверно) |
+| 403 | `FORBIDDEN`, `READ_ONLY_OBSERVER` | нет прав |
+| 404 | `NOT_FOUND`, `INVITE_NOT_FOUND` | нет ресурса или пользователь не участник |
+| 409 | `EMAIL_TAKEN`, `WORKSPACE_FULL`, `ALREADY_REVIEWED` | конфликт состояния |
+| 422 | `VALIDATION_ERROR`, `SELF_REVIEW` | неверные данные |
+| 500 | `INTERNAL_ERROR` | ошибка сервера |
+
+`message` показывается пользователю как есть, поэтому в нём не должно быть stack trace и SQL.
+
+## 5. Как фронтенд использует контракт
+
+- Весь UI вызывает только объект `api` (`js/api/`). Методы один к одному соответствуют эндпоинтам (таблица ниже).
+- `js/config.js` → `apiMode`:
+  - `mock`: `MockApi` хранит данные в localStorage этого браузера и проверяет **те же правила** §3. Это эталон поведения для бэкенда;
+  - `http`: `HttpApi` ходит на `apiBaseUrl`.
+- Можно переключить без правки файла: `index.html?api=http&base=http://localhost:8080/api/v1`.
+
+| Метод `api` | Эндпоинт |
+|---|---|
+| `register(input)` | `POST /auth/register` |
+| `login(input)` | `POST /auth/login` |
+| `logout()` | `POST /auth/logout` |
+| `getMe()` / `updateMe(input)` | `GET` / `PATCH /me` |
+| `listWorkspaces()` / `createWorkspace(input)` | `GET` / `POST /workspaces` |
+| `joinWorkspace(input)` | `POST /workspaces/join` |
+| `getWorkspace(id)` / `updateWorkspace(id, patch)` | `GET` / `PATCH /workspaces/{id}` |
+| `listMembers(id)` | `GET /workspaces/{id}/members` |
+| `updateMyMembership(id, input)` | `PATCH /workspaces/{id}/members/me` |
+| `listTasks(id)` / `createTask(id, input)` | `GET` / `POST /workspaces/{id}/tasks` |
+| `updateTask(id, taskId, patch)` / `deleteTask(id, taskId)` | `PATCH` / `DELETE /workspaces/{id}/tasks/{taskId}` |
+| `submitPeerReview(id, input)` | `POST /workspaces/{id}/peer-reviews` |
+| `listMyPeerReviews(id, sprint?)` | `GET /workspaces/{id}/peer-reviews/mine` |
+| `getPeerReviewSummary(id, sprint?)` | `GET /workspaces/{id}/peer-reviews/summary` |
+
+CORS: бэкенд должен разрешить origin фронтенда, методы `GET, POST, PATCH, DELETE` и заголовки `Authorization, Content-Type`.
+
+## 6. Точки расширения (заложены, но не реализованы)
+
+| Что | Как добавить, не ломая v1 |
+|---|---|
+| **ICS** (Out of Scope) | Формула уже есть на клиенте за флагом `features.ics`. На сервере: `GET /workspaces/{id}/contribution`, данные — `completedAt` + `raci` + reviews |
+| **Reminders** (Should) | Фоновый job раз в час: задачи `status != done` и `dueDate` ≤ завтра → письмо R-исполнителю. API не меняется |
+| **University SSO** | Новый `POST /auth/sso/callback`, возвращает тот же `Session` |
+| **Вложения** | `POST /workspaces/{id}/tasks/{taskId}/attachments` (multipart), поле `attachments` у Task |
+| **Пагинация / фильтры** | query-параметры `?status=&limit=&cursor=` у `GET /tasks`, по умолчанию отдавать всё |
+| **Конкурентные правки** | `ETag` / `If-Match` по `updatedAt` у `PATCH /tasks` → `412` |
+| **Realtime-доска** | WebSocket/SSE-канал событий `task.created/updated/deleted`. REST остаётся источником правды |
+| **Удаление участников** | `DELETE /workspaces/{id}/members/{userId}` (owner) с переназначением R/A |
+
+Правило версионирования: в v1 можно только **добавлять** необязательные поля и новые эндпоинты. Удаление или переименование полей — это `/api/v2`.

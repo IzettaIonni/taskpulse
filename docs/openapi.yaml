@@ -1,0 +1,680 @@
+openapi: 3.0.3
+info:
+  title: TaskPulse API
+  version: 1.0.0
+  description: |
+    REST contract between the TaskPulse web frontend and its backend.
+    Scope = Project Charter MVP: 5 Must features (Auth & Profiles, Group Workspace,
+    Kanban Task Board, RACI Role Assignment, Due Dates) + Should features
+    (Peer Review, Instructor Monitoring View).
+
+    Conventions:
+      * JSON everywhere, UTF-8. Field names in camelCase.
+      * Dates: `YYYY-MM-DD` (calendar date, no time zone). Timestamps: ISO 8601 UTC.
+      * IDs are opaque strings; the client never builds or parses them.
+      * Auth: `Authorization: Bearer <token>` on every endpoint except register/login.
+      * Errors always use the `Error` schema below.
+    Human-readable rules and rationale: see docs/API_CONTRACT.md.
+servers:
+  - url: http://localhost:8080/api/v1
+    description: Local development backend
+
+security:
+  - bearerAuth: []
+
+tags:
+  - name: Auth
+  - name: Workspaces
+  - name: Tasks
+  - name: PeerReviews
+
+paths:
+  /auth/register:
+    post:
+      tags: [Auth]
+      summary: Create an account and start a session
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RegisterInput' }
+      responses:
+        '201':
+          description: Account created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Session' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
+  /auth/login:
+    post:
+      tags: [Auth]
+      summary: Start a session
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LoginInput' }
+      responses:
+        '200':
+          description: Logged in
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Session' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
+  /auth/logout:
+    post:
+      tags: [Auth]
+      summary: Invalidate the current token
+      responses:
+        '204': { description: Logged out }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /me:
+    get:
+      tags: [Auth]
+      summary: Current user profile
+      responses:
+        '200':
+          description: Profile
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/User' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    patch:
+      tags: [Auth]
+      summary: Update own profile
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateMeInput' }
+      responses:
+        '200':
+          description: Updated profile
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/User' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
+  /workspaces:
+    get:
+      tags: [Workspaces]
+      summary: Workspaces the current user belongs to (any member role)
+      responses:
+        '200':
+          description: List (may be empty)
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Workspace' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    post:
+      tags: [Workspaces]
+      summary: Create a workspace; the caller becomes its owner
+      description: Students only. The server generates `inviteCode`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateWorkspaceInput' }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Workspace' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
+  /workspaces/join:
+    post:
+      tags: [Workspaces]
+      summary: Join a workspace by invite code
+      description: |
+        Students join as `member` (a seat is taken; max 6 seats).
+        Instructors join as `observer` (read-only, no seat, `projectRole` ignored).
+        Joining a workspace you already belong to is not an error: 200 with the workspace.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/JoinWorkspaceInput' }
+      responses:
+        '200':
+          description: Joined (or already a member)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Workspace' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
+  /workspaces/{workspaceId}:
+    parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+    get:
+      tags: [Workspaces]
+      summary: One workspace
+      responses:
+        '200':
+          description: Workspace
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Workspace' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [Workspaces]
+      summary: Rename or change the current sprint (owner/member only)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateWorkspaceInput' }
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Workspace' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
+  /workspaces/{workspaceId}/members:
+    parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+    get:
+      tags: [Workspaces]
+      summary: Members of the workspace, including observers
+      responses:
+        '200':
+          description: Members
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Member' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /workspaces/{workspaceId}/members/me:
+    parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+    patch:
+      tags: [Workspaces]
+      summary: Change own project role in this workspace (owner/member only)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [projectRole]
+              properties:
+                projectRole: { $ref: '#/components/schemas/ProjectRole' }
+      responses:
+        '200':
+          description: Updated membership
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Member' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
+  /workspaces/{workspaceId}/tasks:
+    parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+    get:
+      tags: [Tasks]
+      summary: All tasks of the workspace
+      description: MVP returns the full list (a student workspace holds tens of tasks). Pagination is a planned extension.
+      responses:
+        '200':
+          description: Tasks ordered by createdAt ascending
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Task' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      tags: [Tasks]
+      summary: Create a task (owner/member only)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TaskInput' }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Task' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
+  /workspaces/{workspaceId}/tasks/{taskId}:
+    parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - $ref: '#/components/parameters/TaskId'
+    patch:
+      tags: [Tasks]
+      summary: Partially update a task (owner/member only)
+      description: |
+        Send only changed fields. Moving a card between columns = `{ "status": "review" }`.
+        If `raci` is sent it is replaced as a whole.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TaskPatch' }
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Task' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+    delete:
+      tags: [Tasks]
+      summary: Delete a task (owner/member only)
+      responses:
+        '204': { description: Deleted }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /workspaces/{workspaceId}/peer-reviews:
+    parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+    post:
+      tags: [PeerReviews]
+      summary: Submit a review of a teammate (owner/member only, once per reviewee per sprint)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PeerReviewInput' }
+      responses:
+        '201':
+          description: Stored. Reviews are immutable.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PeerReview' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
+  /workspaces/{workspaceId}/peer-reviews/mine:
+    parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - $ref: '#/components/parameters/Sprint'
+    get:
+      tags: [PeerReviews]
+      summary: Reviews the current user has submitted in this sprint
+      responses:
+        '200':
+          description: List (empty for observers)
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/PeerReview' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /workspaces/{workspaceId}/peer-reviews/summary:
+    parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - $ref: '#/components/parameters/Sprint'
+    get:
+      tags: [PeerReviews]
+      summary: Anonymous aggregate of reviews for the sprint
+      description: |
+        Never contains reviewer identities.
+        `comments` is filled only for observers (instructors); for students it is an empty array.
+      responses:
+        '200':
+          description: Summary
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PeerReviewSummary' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+
+  parameters:
+    WorkspaceId:
+      name: workspaceId
+      in: path
+      required: true
+      schema: { type: string }
+    TaskId:
+      name: taskId
+      in: path
+      required: true
+      schema: { type: string }
+    Sprint:
+      name: sprint
+      in: query
+      required: false
+      description: Sprint label. Defaults to the workspace `currentSprint`.
+      schema: { type: string, maxLength: 40 }
+
+  responses:
+    ValidationError:
+      description: Input failed validation (code VALIDATION_ERROR, or a specific rule code such as SELF_REVIEW)
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Unauthorized:
+      description: Missing/expired token (UNAUTHORIZED) or wrong credentials (INVALID_CREDENTIALS)
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Forbidden:
+      description: Authenticated but not allowed, e.g. observer trying to write (FORBIDDEN, READ_ONLY_OBSERVER)
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    NotFound:
+      description: Resource missing OR caller is not a member of the workspace (NOT_FOUND, INVITE_NOT_FOUND)
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Conflict:
+      description: State conflict (EMAIL_TAKEN, WORKSPACE_FULL, ALREADY_REVIEWED)
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              description: Stable machine-readable code; the UI branches on it.
+              enum:
+                - VALIDATION_ERROR
+                - UNAUTHORIZED
+                - INVALID_CREDENTIALS
+                - FORBIDDEN
+                - READ_ONLY_OBSERVER
+                - NOT_FOUND
+                - INVITE_NOT_FOUND
+                - EMAIL_TAKEN
+                - WORKSPACE_FULL
+                - ALREADY_REVIEWED
+                - SELF_REVIEW
+                - INTERNAL_ERROR
+            message:
+              type: string
+              description: Human-readable English message; safe to show in a toast.
+            details:
+              type: object
+              additionalProperties: { type: string }
+              description: Optional per-field messages, e.g. {"title":"Required"}.
+
+    AccountRole:
+      type: string
+      enum: [student, instructor]
+    ProjectRole:
+      type: string
+      description: Role inside one team. Matches the team roles of the Project Charter.
+      enum: [PM, DEV, UX, QA, OTHER]
+    MemberRole:
+      type: string
+      description: owner = created the workspace; member = joined student; observer = instructor (read-only).
+      enum: [owner, member, observer]
+    TaskStatus:
+      type: string
+      description: Kanban column. UI labels - To Do, In Progress, Review, Done.
+      enum: [todo, in_progress, review, done]
+    TaskPriority:
+      type: string
+      enum: [low, medium, high, critical]
+
+    User:
+      type: object
+      required: [id, fullName, email, accountRole, createdAt]
+      properties:
+        id: { type: string }
+        fullName: { type: string }
+        email: { type: string, format: email }
+        accountRole: { $ref: '#/components/schemas/AccountRole' }
+        createdAt: { type: string, format: date-time }
+
+    Session:
+      type: object
+      required: [token, user]
+      properties:
+        token: { type: string, description: Opaque bearer token }
+        user: { $ref: '#/components/schemas/User' }
+
+    RegisterInput:
+      type: object
+      required: [fullName, email, password, accountRole]
+      properties:
+        fullName: { type: string, minLength: 2, maxLength: 80 }
+        email: { type: string, format: email, maxLength: 120 }
+        password: { type: string, minLength: 8, maxLength: 128 }
+        accountRole: { $ref: '#/components/schemas/AccountRole' }
+
+    LoginInput:
+      type: object
+      required: [email, password]
+      properties:
+        email: { type: string, format: email }
+        password: { type: string }
+
+    UpdateMeInput:
+      type: object
+      required: [fullName]
+      properties:
+        fullName: { type: string, minLength: 2, maxLength: 80 }
+
+    Workspace:
+      type: object
+      required: [id, name, courseCode, inviteCode, currentSprint, ownerId, memberCount, maxMembers, createdAt, myMembership]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        courseCode: { type: string }
+        inviteCode: { type: string, example: TP-7KQ2, description: 'Format TP-XXXX, unique, case-insensitive on join' }
+        currentSprint: { type: string, example: Sprint 1 }
+        ownerId: { type: string }
+        memberCount: { type: integer, description: Seats taken (owner + members; observers excluded) }
+        maxMembers: { type: integer, example: 6 }
+        createdAt: { type: string, format: date-time }
+        myMembership:
+          type: object
+          required: [memberRole]
+          properties:
+            memberRole: { $ref: '#/components/schemas/MemberRole' }
+            projectRole:
+              allOf: [ { $ref: '#/components/schemas/ProjectRole' } ]
+              nullable: true
+
+    CreateWorkspaceInput:
+      type: object
+      required: [name, courseCode, projectRole]
+      properties:
+        name: { type: string, minLength: 2, maxLength: 80 }
+        courseCode: { type: string, minLength: 1, maxLength: 20 }
+        projectRole: { $ref: '#/components/schemas/ProjectRole' }
+
+    UpdateWorkspaceInput:
+      type: object
+      minProperties: 1
+      properties:
+        name: { type: string, minLength: 2, maxLength: 80 }
+        courseCode: { type: string, minLength: 1, maxLength: 20 }
+        currentSprint: { type: string, minLength: 1, maxLength: 40 }
+
+    JoinWorkspaceInput:
+      type: object
+      required: [inviteCode]
+      properties:
+        inviteCode: { type: string }
+        projectRole:
+          allOf: [ { $ref: '#/components/schemas/ProjectRole' } ]
+          description: Required for students, ignored for instructors.
+
+    Member:
+      type: object
+      required: [userId, fullName, email, memberRole, joinedAt]
+      properties:
+        userId: { type: string }
+        fullName: { type: string }
+        email: { type: string, format: email }
+        memberRole: { $ref: '#/components/schemas/MemberRole' }
+        projectRole:
+          allOf: [ { $ref: '#/components/schemas/ProjectRole' } ]
+          nullable: true
+        joinedAt: { type: string, format: date-time }
+
+    Raci:
+      type: object
+      description: |
+        Exactly one Responsible and exactly one Accountable (Meredith & Mantel, Ch. 6).
+        All ids must be owner/member users of the same workspace (not observers).
+        Consulted/Informed must not contain duplicates.
+      required: [responsibleId, accountableId, consultedIds, informedIds]
+      properties:
+        responsibleId: { type: string }
+        accountableId: { type: string }
+        consultedIds: { type: array, items: { type: string } }
+        informedIds: { type: array, items: { type: string } }
+
+    TaskInput:
+      type: object
+      required: [title, dueDate, raci]
+      properties:
+        title: { type: string, minLength: 1, maxLength: 200 }
+        description: { type: string, maxLength: 2000, default: '' }
+        status: { allOf: [ { $ref: '#/components/schemas/TaskStatus' } ], default: todo }
+        priority: { allOf: [ { $ref: '#/components/schemas/TaskPriority' } ], default: medium }
+        dueDate: { type: string, format: date }
+        raci: { $ref: '#/components/schemas/Raci' }
+
+    TaskPatch:
+      type: object
+      minProperties: 1
+      properties:
+        title: { type: string, minLength: 1, maxLength: 200 }
+        description: { type: string, maxLength: 2000 }
+        status: { $ref: '#/components/schemas/TaskStatus' }
+        priority: { $ref: '#/components/schemas/TaskPriority' }
+        dueDate: { type: string, format: date }
+        raci: { $ref: '#/components/schemas/Raci' }
+
+    Task:
+      type: object
+      required: [id, workspaceId, title, description, status, priority, dueDate, raci, createdBy, createdAt, updatedAt, completedAt]
+      properties:
+        id: { type: string }
+        workspaceId: { type: string }
+        title: { type: string }
+        description: { type: string }
+        status: { $ref: '#/components/schemas/TaskStatus' }
+        priority: { $ref: '#/components/schemas/TaskPriority' }
+        dueDate: { type: string, format: date }
+        raci: { $ref: '#/components/schemas/Raci' }
+        createdBy: { type: string }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        completedAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: Set by the server when status becomes done; cleared when it leaves done.
+
+    PeerReviewInput:
+      type: object
+      required: [revieweeId, technical, communication, reliability]
+      properties:
+        revieweeId: { type: string }
+        sprint: { type: string, maxLength: 40, description: Defaults to workspace currentSprint }
+        technical: { type: integer, minimum: 1, maximum: 5 }
+        communication: { type: integer, minimum: 1, maximum: 5 }
+        reliability: { type: integer, minimum: 1, maximum: 5 }
+        comment: { type: string, maxLength: 1000, default: '' }
+
+    PeerReview:
+      type: object
+      required: [id, workspaceId, sprint, revieweeId, technical, communication, reliability, comment, createdAt]
+      properties:
+        id: { type: string }
+        workspaceId: { type: string }
+        sprint: { type: string }
+        revieweeId: { type: string }
+        technical: { type: integer }
+        communication: { type: integer }
+        reliability: { type: integer }
+        comment: { type: string }
+        createdAt: { type: string, format: date-time }
+
+    PeerReviewSummary:
+      type: object
+      required: [sprint, members, comments]
+      properties:
+        sprint: { type: string }
+        members:
+          type: array
+          description: One entry per owner/member, including those with zero reviews.
+          items:
+            type: object
+            required: [userId, reviewCount, average, technical, communication, reliability]
+            properties:
+              userId: { type: string }
+              reviewCount: { type: integer }
+              average: { type: number, nullable: true, description: 'Mean of the 3 criteria, 2 decimals; null if no reviews' }
+              technical: { type: number, nullable: true }
+              communication: { type: number, nullable: true }
+              reliability: { type: number, nullable: true }
+        comments:
+          type: array
+          description: Observers only. Anonymous (no reviewer id).
+          items:
+            type: object
+            required: [revieweeId, comment, technical, communication, reliability]
+            properties:
+              revieweeId: { type: string }
+              comment: { type: string }
+              technical: { type: integer }
+              communication: { type: integer }
+              reliability: { type: integer }
