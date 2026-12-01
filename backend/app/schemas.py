@@ -176,3 +176,114 @@ class UpdateMyMembershipIn(CamelModel):
     project_role: str
 
     _r = field_validator("project_role")(_project_role)
+
+
+# ---------- tasks ----------
+import datetime as _dt  # noqa: E402
+
+STATUSES = ("todo", "in_progress", "review", "done")
+PRIORITIES = ("low", "medium", "high", "critical")
+DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+def _title(v: str) -> str:
+    v = v.strip()
+    if not v:
+        raise ValueError("Title is required.")
+    if len(v) > 200:
+        raise ValueError("Title must be at most 200 characters.")
+    return v
+
+
+def _description(v: str) -> str:
+    if len(v) > 2000:
+        raise ValueError("Description must be text up to 2000 characters.")
+    return v.strip()
+
+
+def _status(v: str) -> str:
+    if v not in STATUSES:
+        raise ValueError(f"Status must be one of {', '.join(STATUSES)}.")
+    return v
+
+
+def _priority(v: str) -> str:
+    if v not in PRIORITIES:
+        raise ValueError(f"Priority must be one of {', '.join(PRIORITIES)}.")
+    return v
+
+
+def _due_date(v: str) -> _dt.date:
+    """Strict YYYY-MM-DD calendar date (Pydantic's lax date parsing would also accept timestamps)."""
+    try:
+        if not DATE_RE.match(v):
+            raise ValueError
+        return _dt.date.fromisoformat(v)
+    except ValueError:
+        raise ValueError("Due date is required (YYYY-MM-DD).") from None
+
+
+class Raci(CamelModel):
+    responsible_id: str
+    accountable_id: str
+    consulted_ids: list[str] = []
+    informed_ids: list[str] = []
+
+
+class TaskIn(CamelModel):
+    title: str
+    description: str = ""
+    status: str = "todo"
+    priority: str = "medium"
+    due_date: str
+    raci: Raci
+
+    _t = field_validator("title")(_title)
+    _d = field_validator("description")(_description)
+    _s = field_validator("status")(_status)
+    _p = field_validator("priority")(_priority)
+    _dd = field_validator("due_date")(_due_date)
+
+
+class TaskPatch(CamelModel):
+    title: str | None = None
+    description: str | None = None
+    status: str | None = None
+    priority: str | None = None
+    due_date: str | None = None
+    raci: Raci | None = None
+
+    @field_validator("title")
+    @classmethod
+    def _t(cls, v): return None if v is None else _title(v)
+
+    @field_validator("description")
+    @classmethod
+    def _d(cls, v): return None if v is None else _description(v)
+
+    @field_validator("status")
+    @classmethod
+    def _s(cls, v): return None if v is None else _status(v)
+
+    @field_validator("priority")
+    @classmethod
+    def _p(cls, v): return None if v is None else _priority(v)
+
+    @field_validator("due_date")
+    @classmethod
+    def _dd(cls, v): return None if v is None else _due_date(v)
+
+
+class TaskOut(CamelModel):
+    id: str
+    workspace_id: str
+    title: str
+    description: str
+    status: str
+    priority: str
+    due_date: _dt.date
+    raci: Raci
+    created_by: str
+    created_at: datetime
+    updated_at: datetime
+    completed_at: datetime | None
