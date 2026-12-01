@@ -10,6 +10,7 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+psycopg://postgres@localhost:5432/taskpulse"
     app_env: str = "development"
     session_ttl_days: int = 30
+    bcrypt_rounds: int = 12
     cors_origins: list[str] = []
     contract_path: str = "../docs/openapi.yaml"
 

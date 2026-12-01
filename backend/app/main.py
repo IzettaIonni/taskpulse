@@ -4,6 +4,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import Settings, get_settings
 from app.errors import install_error_handlers
+from app.routers import auth
 
 API_PREFIX = "/api/v1"
 
@@ -19,6 +20,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             allow_methods=["GET", "POST", "PATCH", "DELETE"],
             allow_headers=["Authorization", "Content-Type"],
         )
+    app.include_router(auth.router, prefix=API_PREFIX)
     return app
 
 

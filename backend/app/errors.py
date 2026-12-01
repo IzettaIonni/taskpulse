@@ -62,6 +62,7 @@ def _validation_details(exc: RequestValidationError) -> dict[str, str]:
         msg = e.get("msg", "Invalid value")
         if e.get("type") == "json_invalid":
             msg = "Request body is not valid JSON."
+        msg = msg.removeprefix("Value error, ")  # our validators raise ValueError with ready-made messages
         details.setdefault(key, msg[:1].upper() + msg[1:])
     return details or {"_": "Invalid input."}
 

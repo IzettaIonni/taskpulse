@@ -7,6 +7,7 @@ os.environ.setdefault(
     os.environ.get("TEST_DATABASE_URL", "postgresql+psycopg://postgres@localhost:5433/taskpulse_test"),
 )
 os.environ.setdefault("REMINDERS_ENABLED", "false")
+os.environ.setdefault("BCRYPT_ROUNDS", "4")  # fast hashing in tests only
 
 import pytest
 from alembic import command
@@ -65,3 +66,23 @@ def app():
 @pytest.fixture
 def client(app):
     return TestClient(app, raise_server_exceptions=False)
+
+
+# ---------- helpers shared by API tests ----------
+_counter = {"n": 0}
+
+
+def auth(token: str) -> dict:
+    return {"Authorization": f"Bearer {token}"}
+
+
+def register(client, email: str | None = None, role: str = "student", name: str | None = None, password: str = "password123"):
+    """Registers a user through the API and returns (token, user)."""
+    _counter["n"] += 1
+    email = email or f"user{_counter['n']}@uni.kz"
+    res = client.post("/api/v1/auth/register", json={
+        "fullName": name or f"User {_counter['n']}", "email": email, "password": password, "accountRole": role,
+    })
+    assert res.status_code == 201, res.text
+    body = res.json()
+    return body["token"], body["user"]
