@@ -1,0 +1,2364 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TaskPulse — Student Group Project & Peer Evaluation Platform</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+          },
+          colors: {
+            navy: {
+              900: '#0F172A',
+              800: '#1E293B',
+              700: '#334155',
+            }
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    /* Custom subtle scrollbars & transitions for SaaS polish */
+    body {
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      background-color: #F8FAFC;
+      color: #0F172A;
+    }
+    .kanban-col {
+      min-height: 460px;
+      transition: background-color 0.15s ease, border-color 0.15s ease;
+    }
+    .kanban-col.drag-over {
+      background-color: #EEF2FF;
+      border-color: #6366F1;
+    }
+    .task-card {
+      transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease;
+    }
+    .task-card:hover {
+      box-shadow: 0 8px 20px -6px rgba(15, 23, 42, 0.12);
+    }
+    .task-card.dragging {
+      opacity: 0.5;
+      transform: scale(0.98);
+    }
+    .custom-scroll::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    .custom-scroll::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    .custom-scroll::-webkit-scrollbar-thumb {
+      background: #CBD5E1;
+      border-radius: 9999px;
+    }
+    .custom-scroll::-webkit-scrollbar-thumb:hover {
+      background: #94A3B8;
+    }
+    @keyframes fadeSlideIn {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .animate-fade-in {
+      animation: fadeSlideIn 0.2s ease-out forwards;
+    }
+  </style>
+</head>
+<body class="antialiased selection:bg-indigo-100 selection:text-indigo-900">
+  <!-- Main Application Mount Point -->
+  <div id="app" class="min-h-screen flex flex-col"></div>
+
+  <!-- Toast Notification Container -->
+  <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none px-4 sm:px-0"></div>
+
+  <!-- Modal Container -->
+  <div id="modal-root"></div>
+
+  <script>
+    /**
+     * =========================================================================
+     * TASKPULSE — STUDENT GROUP PROJECT & PEER EVALUATION PLATFORM
+     * Course: IT Project Management (PjM 101) | Group 11
+     * Instructor / Sponsor: Ruslan Zhulduzbayev
+     * Persistence: Full localStorage with dynamic relative demo dates
+     * =========================================================================
+     */
+
+    const STORAGE_KEY = 'taskpulse_pjm101_group11_v1';
+    const MAX_WORKSPACE_MEMBERS = 6;
+    const MIN_WORKSPACE_MEMBERS = 2;
+    const MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024; // 10 MB
+
+    // Utility: Generate relative YYYY-MM-DD date string from today
+    function getRelativeDate(offsetDays) {
+      const d = new Date();
+      d.setHours(12, 0, 0, 0);
+      d.setDate(d.getDate() + offsetDays);
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, '0');
+      const day = String(d.getDate()).padStart(2, '0');
+      return `${y}-${m}-${day}`;
+    }
+
+    // Utility: Safe HTML escaping
+    function esc(str) {
+      if (str === null || str === undefined) return '';
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    // Utility: Generate initials
+    function getInitials(name) {
+      if (!name) return '?';
+      const parts = name.trim().split(/\s+/);
+      if (parts.length === 1) return parts[0].substring(0, 2).toUpperCase();
+      return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+    }
+
+    // Utility: Format file size
+    function formatBytes(bytes) {
+      if (!bytes && bytes !== 0) return '';
+      if (bytes < 1024) return bytes + ' B';
+      if (bytes < 1048576) return (bytes / 1024).toFixed(1) + ' KB';
+      return (bytes / 1048576).toFixed(2) + ' MB';
+    }
+
+    // Utility: Copy to clipboard safely (works inside iframes)
+    function copyToClipboard(text, label = 'Copied to clipboard') {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.left = '-9999px';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+        showToast(label, 'success');
+      } catch (e) {
+        showToast('Could not copy automatically. Code: ' + text, 'info');
+      }
+    }
+
+    // Utility: Generate random TP-XXXX invite code
+    function generateInviteCode() {
+      const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+      let code = 'TP-';
+      for (let i = 0; i < 4; i++) {
+        code += chars.charAt(Math.floor(Math.random() * chars.length));
+      }
+      return code;
+    }
+
+    // Utility: Due date classification
+    function getDueStatus(dueDateStr, status) {
+      if (!dueDateStr || status === 'Done') return { type: 'normal', label: dueDateStr || 'No date' };
+      const now = new Date();
+      const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+      const [y, m, d] = dueDateStr.split('-').map(Number);
+      const dueDate = new Date(y, m - 1, d);
+      const diffMs = dueDate.getTime() - todayStart.getTime();
+      const diffDays = Math.round(diffMs / (1000 * 60 * 60 * 24));
+
+      if (diffDays < 0) {
+        return {
+          type: 'overdue',
+          days: Math.abs(diffDays),
+          label: `Overdue (${Math.abs(diffDays)}d)`
+        };
+      }
+      if (diffDays === 0) {
+        return { type: 'soon', days: 0, label: 'Due Today (<24h)' };
+      }
+      if (diffDays === 1) {
+        return { type: 'soon', days: 1, label: 'Due Tomorrow (<24h)' };
+      }
+      return { type: 'upcoming', days: diffDays, label: `Due ${dueDateStr}` };
+    }
+
+    // Inline SVG Icons Helper
+    const Icons = {
+      logo: `<svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>`,
+      kanban: `<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/><path d="M15 3v18"/></svg>`,
+      peer: `<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>`,
+      chart: `<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/></svg>`,
+      shield: `<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>`,
+      bell: `<svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>`,
+      plus: `<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="M5 12h14"/></svg>`,
+      search: `<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>`,
+      paperclip: `<svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>`,
+      link: `<svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>`,
+      calendar: `<svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4"/><path d="M8 2v4"/><path d="M3 10h18"/></svg>`,
+      copy: `<svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>`,
+      logout: `<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>`,
+      refresh: `<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>`,
+      edit: `<svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg>`,
+      trash: `<svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>`,
+      arrowLeft: `<svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>`,
+      arrowRight: `<svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>`,
+      info: `<svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>`,
+      alert: `<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>`,
+      check: `<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>`,
+      close: `<svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>`,
+      users: `<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>`,
+      lock: `<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>`,
+      star: (filled) => `<svg class="w-5 h-5 ${filled ? 'text-amber-400 fill-amber-400' : 'text-slate-300'}" viewBox="0 0 24 24" fill="${filled ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>`
+    };
+
+    // =========================================================================
+    // DEFAULT DEMO SEED DATA
+    // =========================================================================
+    function createInitialState() {
+      const users = [
+        {
+          id: 'u-pm',
+          name: 'Student 1',
+          email: 'student1.pm@university.edu',
+          role: 'PM',
+          roleTitle: 'Project Manager',
+          avatarColor: 'bg-indigo-600'
+        },
+        {
+          id: 'u-dev',
+          name: 'Student 2',
+          email: 'student2.dev@university.edu',
+          role: 'DEV',
+          roleTitle: 'Lead Developer',
+          avatarColor: 'bg-emerald-600'
+        },
+        {
+          id: 'u-ux',
+          name: 'Student 3',
+          email: 'student3.uxqa@university.edu',
+          role: 'UX/QA',
+          roleTitle: 'UI/UX & QA',
+          avatarColor: 'bg-violet-600'
+        },
+        {
+          id: 'u-inst',
+          name: 'Ruslan Zhulduzbayev',
+          email: 'r.zhulduzbayev@university.edu',
+          role: 'Instructor',
+          roleTitle: 'Course Instructor (Sponsor)',
+          avatarColor: 'bg-amber-600'
+        }
+      ];
+
+      const workspaces = [
+        {
+          id: 'ws-group11',
+          name: 'TaskPulse MVP (Group 11)',
+          courseCode: 'PjM 101',
+          inviteCode: 'TP-1104',
+          memberIds: ['u-pm', 'u-dev', 'u-ux'],
+          createdAt: getRelativeDate(-14)
+        },
+        {
+          id: 'ws-sandbox',
+          name: 'PjM 101 Demo Sandbox',
+          courseCode: 'PjM 101',
+          inviteCode: 'TP-9901',
+          memberIds: ['u-dev', 'u-ux'],
+          createdAt: getRelativeDate(-5)
+        }
+      ];
+
+      const tasks = [
+        {
+          id: 't-1',
+          workspaceId: 'ws-group11',
+          title: 'Finalize Project Charter & Force Field Analysis (TSIS 5)',
+          description: 'Complete all 8 Meredith & Mantel charter elements, define MVP boundaries, and align scope change rules with Sponsor Ruslan Zhulduzbayev.',
+          status: 'Done',
+          priority: 'High',
+          dueDate: getRelativeDate(-4),
+          raci: {
+            R: 'u-pm',
+            A: 'u-pm',
+            C: ['u-dev', 'u-ux'],
+            I: []
+          },
+          attachments: [
+            { id: 'att-1', type: 'link', name: 'TSIS 5 Charter Draft (Google Docs)', url: 'https://docs.google.com', size: null },
+            { id: 'att-2', type: 'file', name: 'TaskPulse_Charter_v2.pdf', url: '#', size: 1428000 }
+          ]
+        },
+        {
+          id: 't-2',
+          workspaceId: 'ws-group11',
+          title: 'Design High-Fidelity Kanban & RACI Tag Wireframes',
+          description: 'Create Figma component library with color-coded R/A badges, mobile-responsive columns, and Peer Review rubric modals.',
+          status: 'Done',
+          priority: 'High',
+          dueDate: getRelativeDate(-3),
+          raci: {
+            R: 'u-ux',
+            A: 'u-ux',
+            C: ['u-pm', 'u-dev'],
+            I: []
+          },
+          attachments: [
+            { id: 'att-3', type: 'link', name: 'Figma Design System', url: 'https://figma.com', size: null }
+          ]
+        },
+        {
+          id: 't-3',
+          workspaceId: 'ws-group11',
+          title: 'Implement Auth, Workspace Creation & Invite Code API',
+          description: 'Build role-based login, workspace generator (TP-XXXX), and strict 2–6 member capacity validation per US-01, US-02, US-03.',
+          status: 'Done',
+          priority: 'Critical',
+          dueDate: getRelativeDate(-1),
+          raci: {
+            R: 'u-dev',
+            A: 'u-dev',
+            C: ['u-ux'],
+            I: ['u-pm']
+          },
+          attachments: [
+            { id: 'att-4', type: 'link', name: 'GitHub PR #14 — Workspace Auth', url: 'https://github.com', size: null }
+          ]
+        },
+        {
+          id: 't-4',
+          workspaceId: 'ws-group11',
+          title: 'Build ICS Formula Engine & Live Contribution Strip',
+          description: 'Compute Individual Contribution Score using 60% Verified Task Score (Done tasks weighted by R/A) + 40% Peer Review Average.',
+          status: 'In Progress',
+          priority: 'Critical',
+          dueDate: getRelativeDate(-2), // Intentionally OVERDUE for immediate demo alert
+          raci: {
+            R: 'u-dev',
+            A: 'u-pm',
+            C: ['u-ux'],
+            I: []
+          },
+          attachments: [
+            { id: 'att-5', type: 'file', name: 'ICS_Weighting_Spec.docx', url: '#', size: 482000 }
+          ]
+        },
+        {
+          id: 't-5',
+          workspaceId: 'ws-group11',
+          title: 'Execute End-to-End Usability & GWT Acceptance Tests',
+          description: 'Verify all Given/When/Then scenarios for US-01 to US-10 across desktop and mobile viewports before Sprint 1 Demo.',
+          status: 'Review',
+          priority: 'High',
+          dueDate: getRelativeDate(1), // Intentionally DUE TOMORROW (<24h) for reminder alert
+          raci: {
+            R: 'u-ux',
+            A: 'u-ux',
+            C: ['u-dev'],
+            I: ['u-pm']
+          },
+          attachments: [
+            { id: 'att-6', type: 'link', name: 'QA Test Checklist Sheet', url: 'https://sheets.google.com', size: null }
+          ]
+        },
+        {
+          id: 't-6',
+          workspaceId: 'ws-group11',
+          title: 'Prepare Final Demo Deck & Instructor Audit Walkthrough',
+          description: 'Assemble live defense script covering TSIS 1–7 alignment, RACI governance, and Instructor Read-Only Monitoring View.',
+          status: 'To Do',
+          priority: 'Medium',
+          dueDate: getRelativeDate(4),
+          raci: {
+            R: 'u-pm',
+            A: 'u-pm',
+            C: ['u-dev', 'u-ux'],
+            I: []
+          },
+          attachments: []
+        }
+      ];
+
+      // Pre-seed 2 peer reviews (from Student 2 -> Student 1, and Student 3 -> Student 2)
+      // so ICS has real peer data immediately, while Student 1 still has both teammates available to review!
+      const peerReviews = [
+        {
+          id: 'pr-1',
+          workspaceId: 'ws-group11',
+          sprint: 'Sprint 1',
+          reviewerId: 'u-dev',
+          revieweeId: 'u-pm',
+          technical: 4,
+          communication: 5,
+          reliability: 5,
+          comment: 'Clear sprint goals, kept TSIS 5 charter aligned with our MVP scope, and ran crisp stand-ups.',
+          createdAt: getRelativeDate(-1)
+        },
+        {
+          id: 'pr-2',
+          workspaceId: 'ws-group11',
+          sprint: 'Sprint 1',
+          reviewerId: 'u-ux',
+          revieweeId: 'u-dev',
+          technical: 5,
+          communication: 4,
+          reliability: 4,
+          comment: 'Delivered clean auth & Kanban code quickly; responsive to UI polish feedback.',
+          createdAt: getRelativeDate(-1)
+        },
+        {
+          id: 'pr-3',
+          workspaceId: 'ws-group11',
+          sprint: 'Sprint 1',
+          reviewerId: 'u-dev',
+          revieweeId: 'u-ux',
+          technical: 5,
+          communication: 5,
+          reliability: 4,
+          comment: 'High-fidelity wireframes made frontend implementation effortless. Thorough GWT test cases.',
+          createdAt: getRelativeDate(-1)
+        }
+      ];
+
+      return {
+        currentUserId: 'u-pm', // Start logged in as Student 1 (PM) for instant <2 min onboarding
+        activeWorkspaceId: 'ws-group11',
+        activeTab: 'board', // 'board' | 'peer' | 'analytics' | 'instructor'
+        users,
+        workspaces,
+        tasks,
+        peerReviews
+      };
+    }
+
+    // =========================================================================
+    // STATE MANAGEMENT & PERSISTENCE
+    // =========================================================================
+    let state = loadState();
+    let filters = {
+      search: '',
+      memberId: 'all',
+      raciRole: 'all', // 'all' | 'R' | 'A'
+      overdueOnly: false
+    };
+    let ui = {
+      notifOpen: false,
+      switcherOpen: false,
+      draggedTaskId: null,
+      authMode: 'login', // 'login' | 'register'
+      peerDrafts: {} // { [revieweeId]: { technical, communication, reliability, comment } }
+    };
+
+    function loadState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return createInitialState();
+        const parsed = JSON.parse(raw);
+        if (!parsed || !Array.isArray(parsed.users) || !Array.isArray(parsed.workspaces)) {
+          return createInitialState();
+        }
+        return parsed;
+      } catch (e) {
+        return createInitialState();
+      }
+    }
+
+    function saveState() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      } catch (e) {
+        console.error('Failed to persist state to localStorage', e);
+      }
+    }
+
+    // Helpers to read active entities
+    function getCurrentUser() {
+      return state.users.find(u => u.id === state.currentUserId) || null;
+    }
+
+    function isInstructor() {
+      const user = getCurrentUser();
+      return user && user.role === 'Instructor';
+    }
+
+    function getUserById(id) {
+      return state.users.find(u => u.id === id) || null;
+    }
+
+    function getActiveWorkspace() {
+      return state.workspaces.find(w => w.id === state.activeWorkspaceId) || state.workspaces[0] || null;
+    }
+
+    function getWorkspaceMembers(ws) {
+      if (!ws) return [];
+      return ws.memberIds.map(id => getUserById(id)).filter(Boolean);
+    }
+
+    function getWorkspaceTasks(wsId) {
+      return state.tasks.filter(t => t.workspaceId === wsId);
+    }
+
+    function getWorkspaceReviews(wsId) {
+      return state.peerReviews.filter(r => r.workspaceId === wsId);
+    }
+
+    // =========================================================================
+    // INDIVIDUAL CONTRIBUTION SCORE (ICS) ENGINE
+    // Formula: ICS = 60% Verified Task Score (Done tasks weighted by R/A)
+    //              + 40% Peer Review Average (normalized to 100%)
+    // =========================================================================
+    function computeWorkspaceICS(ws) {
+      if (!ws) return [];
+      const members = getWorkspaceMembers(ws);
+      const tasks = getWorkspaceTasks(ws.id);
+      const reviews = getWorkspaceReviews(ws.id);
+      const doneTasks = tasks.filter(t => t.status === 'Done');
+
+      // Step 1: Compute weighted Done task points per member (R = 1.0, A = 0.5)
+      const rawPoints = {};
+      const doneCounts = {};
+      const raciCounts = {};
+      members.forEach(m => {
+        rawPoints[m.id] = 0;
+        doneCounts[m.id] = 0;
+        raciCounts[m.id] = { R: 0, A: 0, C: 0, I: 0 };
+      });
+
+      tasks.forEach(t => {
+        if (t.raci.R && raciCounts[t.raci.R]) raciCounts[t.raci.R].R++;
+        if (t.raci.A && raciCounts[t.raci.A]) raciCounts[t.raci.A].A++;
+        (t.raci.C || []).forEach(id => { if (raciCounts[id]) raciCounts[id].C++; });
+        (t.raci.I || []).forEach(id => { if (raciCounts[id]) raciCounts[id].I++; });
+      });
+
+      doneTasks.forEach(t => {
+        const countedForTask = new Set();
+        if (t.raci.R && rawPoints[t.raci.R] !== undefined) {
+          rawPoints[t.raci.R] += 1.0;
+          countedForTask.add(t.raci.R);
+        }
+        if (t.raci.A && rawPoints[t.raci.A] !== undefined) {
+          rawPoints[t.raci.A] += 0.5;
+          countedForTask.add(t.raci.A);
+        }
+        countedForTask.forEach(id => { doneCounts[id]++; });
+      });
+
+      const maxDonePoints = Math.max(...Object.values(rawPoints), 0);
+
+      return members.map(member => {
+        // Verified Task Score (0 - 100)
+        const memberPts = rawPoints[member.id] || 0;
+        const taskScore = maxDonePoints > 0 ? Math.round((memberPts / maxDonePoints) * 100) : 0;
+
+        // Peer Review Average (1 - 5 normalized to 0 - 100)
+        const received = reviews.filter(r => r.revieweeId === member.id);
+        let peerAvg5 = 0;
+        let peerScore = 0;
+        if (received.length > 0) {
+          const sumAvg = received.reduce((acc, r) => acc + ((r.technical + r.communication + r.reliability) / 3), 0);
+          peerAvg5 = Number((sumAvg / received.length).toFixed(2));
+          peerScore = Math.round((peerAvg5 / 5) * 100);
+        }
+
+        // Combined ICS = 60% Task Score + 40% Peer Review Score
+        const ics = Math.round(0.60 * taskScore + 0.40 * peerScore);
+        const doneCount = doneCounts[member.id] || 0;
+        const isFreeRidingRisk = ics < 20 || doneCount === 0;
+
+        let statusPill = { label: 'Balanced', classes: 'bg-indigo-50 text-indigo-700 border-indigo-200' };
+        if (isFreeRidingRisk) {
+          statusPill = { label: 'Low Contribution Warning', classes: 'bg-red-50 text-red-700 border-red-200' };
+        } else if (ics >= 75) {
+          statusPill = { label: 'High Impact', classes: 'bg-emerald-50 text-emerald-700 border-emerald-200' };
+        }
+
+        return {
+          member,
+          doneCount,
+          weightedPoints: memberPts,
+          taskScore,
+          peerAvg5,
+          peerScore,
+          reviewCount: received.length,
+          ics,
+          isFreeRidingRisk,
+          statusPill,
+          raci: raciCounts[member.id]
+        };
+      });
+    }
+
+    // Compute 24h & Overdue Alerts for Notification Bell
+    function getWorkspaceAlerts(ws) {
+      if (!ws) return [];
+      const tasks = getWorkspaceTasks(ws.id);
+      const alerts = [];
+      tasks.forEach(t => {
+        if (t.status === 'Done') return;
+        const ds = getDueStatus(t.dueDate, t.status);
+        if (ds.type === 'overdue' || ds.type === 'soon') {
+          const respUser = getUserById(t.raci.R);
+          alerts.push({
+            task: t,
+            severity: ds.type,
+            label: ds.type === 'overdue' ? `Overdue (${ds.days}d)` : 'Due in <24h',
+            targetName: respUser ? respUser.name : 'Unassigned'
+          });
+        }
+      });
+      return alerts.sort((a, b) => (a.severity === 'overdue' ? -1 : 1));
+    }
+
+    // =========================================================================
+    // TOAST NOTIFICATION SYSTEM (No alert() / confirm()!)
+    // =========================================================================
+    function showToast(message, type = 'info') {
+      const container = document.getElementById('toast-container');
+      if (!container) return;
+      const colors = {
+        success: 'bg-emerald-600 text-white border-emerald-700',
+        error: 'bg-red-600 text-white border-red-700',
+        warning: 'bg-amber-500 text-white border-amber-600',
+        info: 'bg-navy-900 text-white border-slate-700'
+      };
+      const el = document.createElement('div');
+      el.className = `pointer-events-auto flex items-center gap-2.5 px-4 py-3 rounded-xl shadow-lg border text-sm font-medium animate-fade-in ${colors[type] || colors.info}`;
+      el.innerHTML = `<span class="flex-1">${esc(message)}</span>`;
+      container.appendChild(el);
+      setTimeout(() => {
+        el.style.opacity = '0';
+        el.style.transform = 'translateY(4px)';
+        el.style.transition = 'all 0.2s ease';
+        setTimeout(() => el.remove(), 220);
+      }, 3200);
+    }
+
+    // =========================================================================
+    // AUTH & USER ACTIONS
+    // =========================================================================
+    function switchPersona(userId) {
+      const target = getUserById(userId);
+      if (!target) return;
+      state.currentUserId = target.id;
+      ui.switcherOpen = false;
+      ui.notifOpen = false;
+      // Automatically enforce Instructor View when switching to Ruslan Zhulduzbayev
+      if (target.role === 'Instructor') {
+        state.activeTab = 'instructor';
+      } else if (state.activeTab === 'instructor') {
+        state.activeTab = 'board';
+      }
+      saveState();
+      showToast(`Switched to ${target.name} (${target.role})`, 'info');
+      render();
+    }
+
+    function signOut() {
+      state.currentUserId = null;
+      ui.switcherOpen = false;
+      ui.notifOpen = false;
+      saveState();
+      showToast('Signed out successfully', 'info');
+      render();
+    }
+
+    function handleAuthSubmit(e) {
+      e.preventDefault();
+      const form = e.target;
+      const email = form.email.value.trim().toLowerCase();
+      if (!email) {
+        showToast('Please enter a valid university email.', 'error');
+        return;
+      }
+
+      if (ui.authMode === 'login') {
+        const existing = state.users.find(u => u.email.toLowerCase() === email);
+        if (!existing) {
+          showToast('Account not found. Try Quick Demo Switcher or Register.', 'error');
+          return;
+        }
+        state.currentUserId = existing.id;
+        state.activeTab = existing.role === 'Instructor' ? 'instructor' : 'board';
+        saveState();
+        showToast(`Welcome back, ${existing.name}!`, 'success');
+        render();
+      } else {
+        const name = form.fullName.value.trim();
+        const role = form.role.value;
+        if (!name) {
+          showToast('Please enter your full name.', 'error');
+          return;
+        }
+        if (state.users.some(u => u.email.toLowerCase() === email)) {
+          showToast('An account with this email already exists. Please sign in.', 'error');
+          return;
+        }
+        const roleTitles = {
+          'PM': 'Project Manager',
+          'DEV': 'Lead Developer',
+          'UX/QA': 'UI/UX & QA',
+          'Instructor': 'Course Instructor (Sponsor)'
+        };
+        const colors = ['bg-indigo-600', 'bg-blue-600', 'bg-teal-600', 'bg-violet-600', 'bg-rose-600'];
+        const newUser = {
+          id: 'u-' + Date.now(),
+          name,
+          email,
+          role,
+          roleTitle: roleTitles[role] || role,
+          avatarColor: colors[state.users.length % colors.length]
+        };
+        state.users.push(newUser);
+        state.currentUserId = newUser.id;
+        state.activeTab = role === 'Instructor' ? 'instructor' : 'board';
+
+        // Auto-add student to active workspace if space permits
+        const ws = getActiveWorkspace();
+        if (ws && role !== 'Instructor' && ws.memberIds.length < MAX_WORKSPACE_MEMBERS && !ws.memberIds.includes(newUser.id)) {
+          ws.memberIds.push(newUser.id);
+        }
+        saveState();
+        showToast(`Account created for ${newUser.name} (${role})`, 'success');
+        render();
+      }
+    }
+
+    // =========================================================================
+    // WORKSPACE ACTIONS (US-02, US-03)
+    // =========================================================================
+    function setActiveWorkspace(wsId) {
+      state.activeWorkspaceId = wsId;
+      filters = { search: '', memberId: 'all', raciRole: 'all', overdueOnly: false };
+      saveState();
+      render();
+    }
+
+    function openCreateWorkspaceModal() {
+      if (isInstructor()) return;
+      const previewCode = generateInviteCode();
+      openModal(`
+        <div class="p-6">
+          <div class="flex items-center justify-between mb-4">
+            <div>
+              <h3 class="text-lg font-bold text-slate-900">Create Group Workspace</h3>
+              <p class="text-xs text-slate-500 mt-0.5">Generates a unique invite code for 2–6 study group members.</p>
+            </div>
+            <button onclick="closeModal()" class="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-600">${Icons.close}</button>
+          </div>
+          <form id="create-ws-form" class="space-y-4">
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Workspace Name *</label>
+              <input name="wsName" required placeholder="e.g., TaskPulse Sprint 2 (Group 11)" class="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Course Code *</label>
+              <input name="courseCode" required value="PjM 101" class="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none" />
+            </div>
+            <div class="p-3.5 rounded-xl bg-indigo-50 border border-indigo-100 flex items-center justify-between">
+              <div>
+                <div class="text-[11px] font-semibold uppercase tracking-wider text-indigo-600">Generated Invite Code</div>
+                <div id="gen-code-display" class="text-lg font-extrabold tracking-widest text-indigo-950 font-mono">${previewCode}</div>
+                <input type="hidden" name="inviteCode" value="${previewCode}" />
+              </div>
+              <button type="button" onclick="copyToClipboard('${previewCode}', 'Invite code ${previewCode} copied!')" class="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold bg-white text-indigo-700 border border-indigo-200 rounded-lg hover:bg-indigo-100 transition">
+                ${Icons.copy} Copy Code
+              </button>
+            </div>
+            <div class="flex justify-end gap-2 pt-2">
+              <button type="button" onclick="closeModal()" class="px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 rounded-xl">Cancel</button>
+              <button type="submit" class="px-5 py-2 text-sm font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl shadow-sm">Create Workspace</button>
+            </div>
+          </form>
+        </div>
+      `);
+
+      document.getElementById('create-ws-form').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const name = e.target.wsName.value.trim();
+        const courseCode = e.target.courseCode.value.trim();
+        const inviteCode = e.target.inviteCode.value.trim();
+        if (!name) return;
+
+        const newWs = {
+          id: 'ws-' + Date.now(),
+          name,
+          courseCode: courseCode || 'PjM 101',
+          inviteCode,
+          memberIds: [state.currentUserId],
+          createdAt: getRelativeDate(0)
+        };
+        state.workspaces.push(newWs);
+        state.activeWorkspaceId = newWs.id;
+        saveState();
+        closeModal();
+        showToast(`Workspace "${name}" created! Invite Code: ${inviteCode}`, 'success');
+        render();
+      });
+    }
+
+    function openJoinWorkspaceModal() {
+      if (isInstructor()) return;
+      openModal(`
+        <div class="p-6">
+          <div class="flex items-center justify-between mb-4">
+            <div>
+              <h3 class="text-lg font-bold text-slate-900">Join Workspace via Invite Code</h3>
+              <p class="text-xs text-slate-500 mt-0.5">Enter a 6-character code (e.g., <span class="font-mono font-semibold text-indigo-600">TP-1104</span> or <span class="font-mono font-semibold text-indigo-600">TP-9901</span>).</p>
+            </div>
+            <button onclick="closeModal()" class="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-600">${Icons.close}</button>
+          </div>
+          <form id="join-ws-form" class="space-y-4">
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Invite Code *</label>
+              <input name="code" required placeholder="TP-XXXX" class="w-full px-3.5 py-2.5 text-sm font-mono uppercase tracking-widest border border-slate-300 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none" />
+            </div>
+            <div id="join-ws-error" class="hidden p-3 rounded-xl bg-red-50 border border-red-200 text-xs font-semibold text-red-700"></div>
+            <div class="flex justify-end gap-2 pt-2">
+              <button type="button" onclick="closeModal()" class="px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 rounded-xl">Cancel</button>
+              <button type="submit" class="px-5 py-2 text-sm font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl shadow-sm">Join Group</button>
+            </div>
+          </form>
+        </div>
+      `);
+
+      document.getElementById('join-ws-form').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const code = e.target.code.value.trim().toUpperCase();
+        const errBox = document.getElementById('join-ws-error');
+        const ws = state.workspaces.find(w => w.inviteCode.toUpperCase() === code);
+
+        if (!ws) {
+          errBox.textContent = `No workspace found with invite code "${code}".`;
+          errBox.classList.remove('hidden');
+          return;
+        }
+        if (ws.memberIds.includes(state.currentUserId)) {
+          state.activeWorkspaceId = ws.id;
+          saveState();
+          closeModal();
+          showToast(`Switched to "${ws.name}" (already a member).`, 'info');
+          render();
+          return;
+        }
+        if (ws.memberIds.length >= MAX_WORKSPACE_MEMBERS) {
+          errBox.textContent = 'Workspace is full (max 6 members)';
+          errBox.classList.remove('hidden');
+          showToast('Workspace is full (max 6 members)', 'error');
+          return;
+        }
+
+        ws.memberIds.push(state.currentUserId);
+        state.activeWorkspaceId = ws.id;
+        saveState();
+        closeModal();
+        showToast(`Joined "${ws.name}" successfully!`, 'success');
+        render();
+      });
+    }
+
+    function openRosterModal() {
+      const ws = getActiveWorkspace();
+      if (!ws) return;
+      const members = getWorkspaceMembers(ws);
+      const readOnly = isInstructor();
+
+      openModal(`
+        <div class="p-6">
+          <div class="flex items-center justify-between mb-4">
+            <div>
+              <h3 class="text-lg font-bold text-slate-900">Workspace Roster & Capacity</h3>
+              <p class="text-xs text-slate-500 mt-0.5">${esc(ws.name)} · Policy: ${MIN_WORKSPACE_MEMBERS}–${MAX_WORKSPACE_MEMBERS} members max</p>
+            </div>
+            <button onclick="closeModal()" class="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-600">${Icons.close}</button>
+          </div>
+
+          <div class="mb-4 p-3.5 rounded-xl bg-slate-50 border border-slate-200 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Invite Code</span>
+              <div class="text-base font-extrabold font-mono text-indigo-700 tracking-wider">${esc(ws.inviteCode)}</div>
+            </div>
+            <div class="flex items-center gap-2">
+              <span class="px-2.5 py-1 rounded-full text-xs font-bold ${members.length >= MAX_WORKSPACE_MEMBERS ? 'bg-red-100 text-red-700' : 'bg-indigo-100 text-indigo-700'}">
+                ${members.length} / ${MAX_WORKSPACE_MEMBERS} Members
+              </span>
+              <button onclick="copyToClipboard('${esc(ws.inviteCode)}', 'Invite code ${esc(ws.inviteCode)} copied!')" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-white border border-slate-300 rounded-lg hover:bg-slate-100">
+                ${Icons.copy} Copy
+              </button>
+            </div>
+          </div>
+
+          <div class="space-y-2 mb-5 max-h-56 overflow-y-auto custom-scroll pr-1">
+            ${members.map(m => `
+              <div class="flex items-center justify-between p-2.5 rounded-xl border border-slate-200 bg-white">
+                <div class="flex items-center gap-3">
+                  <div class="w-8 h-8 rounded-full ${m.avatarColor} text-white text-xs font-bold flex items-center justify-center">${getInitials(m.name)}</div>
+                  <div>
+                    <div class="text-sm font-semibold text-slate-900">${esc(m.name)} ${m.id === state.currentUserId ? '<span class="text-[10px] font-bold text-indigo-600 bg-indigo-50 px-1.5 py-0.5 rounded ml-1">You</span>' : ''}</div>
+                    <div class="text-xs text-slate-500">${esc(m.email)}</div>
+                  </div>
+                </div>
+                <span class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-slate-100 text-slate-700">${esc(m.role)}</span>
+              </div>
+            `).join('')}
+          </div>
+
+          ${!readOnly ? `
+            <div class="border-t border-slate-200 pt-4">
+              <h4 class="text-xs font-bold uppercase tracking-wider text-slate-700 mb-2.5">Add Teammate to Workspace</h4>
+              <form id="add-member-form" class="space-y-3">
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <input name="memberName" required placeholder="Full Name (e.g., Student 4)" class="px-3 py-2 text-sm border border-slate-300 rounded-xl focus:ring-2 focus:ring-indigo-500 outline-none" />
+                  <select name="memberRole" class="px-3 py-2 text-sm border border-slate-300 rounded-xl focus:ring-2 focus:ring-indigo-500 outline-none bg-white">
+                    <option value="DEV">DEV — Developer</option>
+                    <option value="UX/QA">UX/QA — Designer & QA</option>
+                    <option value="PM">PM — Project Manager</option>
+                  </select>
+                </div>
+                <div id="roster-error" class="hidden p-2.5 rounded-xl bg-red-50 border border-red-200 text-xs font-semibold text-red-700"></div>
+                <div class="flex justify-end">
+                  <button type="submit" class="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl shadow-sm">
+                    ${Icons.plus} Add Teammate
+                  </button>
+                </div>
+              </form>
+            </div>
+          ` : `
+            <div class="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-800 font-medium">
+              Read-Only Instructor Mode: Roster modifications are disabled.
+            </div>
+          `}
+        </div>
+      `);
+
+      const form = document.getElementById('add-member-form');
+      if (form) {
+        form.addEventListener('submit', (e) => {
+          e.preventDefault();
+          const errBox = document.getElementById('roster-error');
+          if (ws.memberIds.length >= MAX_WORKSPACE_MEMBERS) {
+            errBox.textContent = 'Workspace is full (max 6 members)';
+            errBox.classList.remove('hidden');
+            showToast('Workspace is full (max 6 members)', 'error');
+            return;
+          }
+          const name = e.target.memberName.value.trim();
+          const role = e.target.memberRole.value;
+          if (!name) return;
+          const colors = ['bg-sky-600', 'bg-rose-600', 'bg-teal-600', 'bg-fuchsia-600'];
+          const newUser = {
+            id: 'u-' + Date.now(),
+            name,
+            email: `${name.toLowerCase().replace(/[^a-z0-9]/g, '.')}@university.edu`,
+            role,
+            roleTitle: role,
+            avatarColor: colors[state.users.length % colors.length]
+          };
+          state.users.push(newUser);
+          ws.memberIds.push(newUser.id);
+          saveState();
+          showToast(`${name} added to ${ws.name}`, 'success');
+          openRosterModal(); // refresh modal in-place
+          render();
+        });
+      }
+    }
+
+    // =========================================================================
+    // KANBAN TASK ACTIONS (US-04, US-05, US-06, US-07, US-10)
+    // =========================================================================
+    const COLUMNS = ['To Do', 'In Progress', 'Review', 'Done'];
+
+    function moveTaskStatus(taskId, newStatus) {
+      if (isInstructor()) {
+        showToast('Read-Only Instructor Mode: Cannot move tasks.', 'warning');
+        return;
+      }
+      const task = state.tasks.find(t => t.id === taskId);
+      if (!task || task.status === newStatus) return;
+      task.status = newStatus;
+      saveState();
+      showToast(`Moved "${task.title.substring(0, 28)}..." to ${newStatus}`, 'success');
+      render();
+    }
+
+    function stepTaskColumn(taskId, direction) {
+      if (isInstructor()) return;
+      const task = state.tasks.find(t => t.id === taskId);
+      if (!task) return;
+      const idx = COLUMNS.indexOf(task.status);
+      const nextIdx = idx + direction;
+      if (nextIdx >= 0 && nextIdx < COLUMNS.length) {
+        moveTaskStatus(taskId, COLUMNS[nextIdx]);
+      }
+    }
+
+    function openTaskModal(taskId = null, defaultStatus = 'To Do') {
+      const ws = getActiveWorkspace();
+      if (!ws) return;
+      const readOnly = isInstructor();
+      const members = getWorkspaceMembers(ws);
+      const existing = taskId ? state.tasks.find(t => t.id === taskId) : null;
+      if (!existing && readOnly) return;
+
+      // Working copy of attachments for modal editing
+      let modalAttachments = existing ? JSON.parse(JSON.stringify(existing.attachments || [])) : [];
+
+      const titleVal = existing ? existing.title : '';
+      const descVal = existing ? existing.description : '';
+      const statusVal = existing ? existing.status : defaultStatus;
+      const prioVal = existing ? existing.priority : 'Medium';
+      const dueVal = existing ? existing.dueDate : getRelativeDate(3);
+      const rVal = existing ? existing.raci.R : (members[0]?.id || '');
+      const aVal = existing ? existing.raci.A : (members[0]?.id || '');
+      const cVals = existing ? (existing.raci.C || []) : [];
+      const iVals = existing ? (existing.raci.I || []) : [];
+
+      const renderAttachmentsHtml = () => {
+        if (modalAttachments.length === 0) {
+          return `<div class="text-xs text-slate-400 italic py-1">No files or links attached yet.</div>`;
+        }
+        return modalAttachments.map((att, idx) => `
+          <div class="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-slate-50 border border-slate-200 text-xs">
+            <div class="flex items-center gap-2 min-w-0">
+              <span class="text-indigo-600 shrink-0">${att.type === 'link' ? Icons.link : Icons.paperclip}</span>
+              ${att.type === 'link'
+                ? `<a href="${esc(att.url)}" target="_blank" rel="noopener noreferrer" class="font-medium text-indigo-700 hover:underline truncate">${esc(att.name)}</a>`
+                : `<span class="font-medium text-slate-800 truncate">${esc(att.name)}</span><span class="text-slate-400 shrink-0">(${formatBytes(att.size)})</span>`
+              }
+            </div>
+            ${!readOnly ? `<button type="button" data-remove-att="${idx}" class="text-slate-400 hover:text-red-600 p-1">${Icons.close}</button>` : ''}
+          </div>
+        `).join('');
+      };
+
+      openModal(`
+        <div class="p-6 max-h-[90vh] overflow-y-auto custom-scroll">
+          <div class="flex items-center justify-between mb-4">
+            <div>
+              <h3 class="text-lg font-bold text-slate-900">${readOnly ? 'Task Details (Read-Only)' : (existing ? 'Edit Task & RACI Assignment' : 'Create New Task')}</h3>
+              <p class="text-xs text-slate-500 mt-0.5">${esc(ws.name)}</p>
+            </div>
+            <button onclick="closeModal()" class="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-600">${Icons.close}</button>
+          </div>
+
+          <form id="task-modal-form" class="space-y-4">
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Task Title *</label>
+              <input name="title" required ${readOnly ? 'disabled' : ''} value="${esc(titleVal)}" placeholder="e.g., Implement Kanban Drag-and-Drop" class="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-xl focus:ring-2 focus:ring-indigo-500 outline-none disabled:bg-slate-50" />
+            </div>
+
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Description</label>
+              <textarea name="description" rows="2" ${readOnly ? 'disabled' : ''} placeholder="Acceptance criteria, deliverable notes..." class="w-full px-3.5 py-2 text-sm border border-slate-300 rounded-xl focus:ring-2 focus:ring-indigo-500 outline-none disabled:bg-slate-50">${esc(descVal)}</textarea>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Column Status</label>
+                <select name="status" ${readOnly ? 'disabled' : ''} class="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl bg-white focus:ring-2 focus:ring-indigo-500 outline-none disabled:bg-slate-50">
+                  ${COLUMNS.map(c => `<option value="${c}" ${c === statusVal ? 'selected' : ''}>${c}</option>`).join('')}
+                </select>
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Priority</label>
+                <select name="priority" ${readOnly ? 'disabled' : ''} class="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl bg-white focus:ring-2 focus:ring-indigo-500 outline-none disabled:bg-slate-50">
+                  ${['Low', 'Medium', 'High', 'Critical'].map(p => `<option value="${p}" ${p === prioVal ? 'selected' : ''}>${p}</option>`).join('')}
+                </select>
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Due Date *</label>
+                <input type="date" name="dueDate" required ${readOnly ? 'disabled' : ''} value="${esc(dueVal)}" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl focus:ring-2 focus:ring-indigo-500 outline-none disabled:bg-slate-50" />
+              </div>
+            </div>
+
+            <!-- RACI Governance Box -->
+            <div class="p-4 rounded-xl bg-indigo-50/60 border border-indigo-100 space-y-3">
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-bold uppercase tracking-wider text-indigo-900">RACI Role Assignment</span>
+                <span class="inline-flex items-center gap-1 text-[11px] text-indigo-700 bg-white px-2 py-0.5 rounded-full border border-indigo-200" title="Per Meredith & Mantel (Ch. 6, § 6.3), every task must have strictly ONE Accountable (A) owner who approves the deliverable.">
+                  ${Icons.info} Meredith Ch. 6: Strictly 1 (A)
+                </span>
+              </div>
+
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label class="block text-xs font-semibold text-indigo-900 mb-1">R — Responsible (Doer) *</label>
+                  <select name="raciR" required ${readOnly ? 'disabled' : ''} class="w-full px-3 py-2 text-sm border border-indigo-200 rounded-xl bg-white focus:ring-2 focus:ring-indigo-500 outline-none disabled:bg-slate-50">
+                    ${members.map(m => `<option value="${m.id}" ${m.id === rVal ? 'selected' : ''}>${esc(m.name)} (${esc(m.role)})</option>`).join('')}
+                  </select>
+                </div>
+                <div>
+                  <label class="block text-xs font-semibold text-amber-900 mb-1">A — Accountable (Strictly 1 Owner) *</label>
+                  <select name="raciA" required ${readOnly ? 'disabled' : ''} class="w-full px-3 py-2 text-sm border border-amber-300 rounded-xl bg-white focus:ring-2 focus:ring-amber-500 outline-none disabled:bg-slate-50">
+                    ${members.map(m => `<option value="${m.id}" ${m.id === aVal ? 'selected' : ''}>${esc(m.name)} (${esc(m.role)})</option>`).join('')}
+                  </select>
+                </div>
+              </div>
+
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                <div>
+                  <label class="block text-xs font-semibold text-slate-700 mb-1">C — Consulted (Optional)</label>
+                  <div class="flex flex-wrap gap-1.5">
+                    ${members.map(m => `
+                      <label class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-xs cursor-pointer hover:border-indigo-300">
+                        <input type="checkbox" name="raciC" value="${m.id}" ${cVals.includes(m.id) ? 'checked' : ''} ${readOnly ? 'disabled' : ''} class="rounded text-indigo-600 focus:ring-indigo-500" />
+                        <span>${esc(m.name)}</span>
+                      </label>
+                    `).join('')}
+                  </div>
+                </div>
+                <div>
+                  <label class="block text-xs font-semibold text-slate-700 mb-1">I — Informed (Optional)</label>
+                  <div class="flex flex-wrap gap-1.5">
+                    ${members.map(m => `
+                      <label class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-xs cursor-pointer hover:border-indigo-300">
+                        <input type="checkbox" name="raciI" value="${m.id}" ${iVals.includes(m.id) ? 'checked' : ''} ${readOnly ? 'disabled' : ''} class="rounded text-indigo-600 focus:ring-indigo-500" />
+                        <span>${esc(m.name)}</span>
+                      </label>
+                    `).join('')}
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Attachments Section (US-10) -->
+            <div class="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-bold uppercase tracking-wider text-slate-700">Attachments (Links & Files ≤10 MB)</span>
+              </div>
+
+              <div id="modal-attachments-list" class="space-y-1.5">
+                ${renderAttachmentsHtml()}
+              </div>
+
+              ${!readOnly ? `
+                <div class="grid grid-cols-1 sm:grid-cols-12 gap-2 pt-2 border-t border-slate-200">
+                  <input id="att-link-label" placeholder="Link label (e.g., GitHub PR)" class="sm:col-span-4 px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white outline-none focus:ring-2 focus:ring-indigo-500" />
+                  <input id="att-link-url" placeholder="https://github.com/..." class="sm:col-span-6 px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white outline-none focus:ring-2 focus:ring-indigo-500" />
+                  <button type="button" id="btn-add-link" class="sm:col-span-2 px-2.5 py-1.5 text-xs font-semibold bg-white border border-indigo-300 text-indigo-700 rounded-lg hover:bg-indigo-50">Add Link</button>
+                </div>
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <label class="inline-flex items-center gap-2 px-3 py-1.5 text-xs font-semibold bg-white border border-slate-300 text-slate-700 rounded-lg hover:bg-slate-100 cursor-pointer">
+                    ${Icons.paperclip} Upload File (Max 10 MB)
+                    <input type="file" id="att-file-input" class="hidden" />
+                  </label>
+                  <span id="att-error" class="text-xs font-semibold text-red-600 hidden"></span>
+                </div>
+              ` : ''}
+            </div>
+
+            <div class="flex items-center justify-between pt-2 border-t border-slate-200">
+              ${existing && !readOnly ? `
+                <button type="button" id="btn-delete-task" class="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-red-600 hover:bg-red-50 rounded-xl transition">
+                  ${Icons.trash} Delete Task
+                </button>
+              ` : `<div></div>`}
+              <div class="flex items-center gap-2">
+                <button type="button" onclick="closeModal()" class="px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 rounded-xl">${readOnly ? 'Close' : 'Cancel'}</button>
+                ${!readOnly ? `<button type="submit" class="px-5 py-2 text-sm font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl shadow-sm">${existing ? 'Save Changes' : 'Create Task'}</button>` : ''}
+              </div>
+            </div>
+          </form>
+        </div>
+      `);
+
+      // Bind attachment interactions
+      const refreshAttList = () => {
+        const listEl = document.getElementById('modal-attachments-list');
+        if (!listEl) return;
+        listEl.innerHTML = renderAttachmentsHtml();
+        listEl.querySelectorAll('[data-remove-att]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const idx = Number(btn.getAttribute('data-remove-att'));
+            modalAttachments.splice(idx, 1);
+            refreshAttList();
+          });
+        });
+      };
+      refreshAttList();
+
+      const addLinkBtn = document.getElementById('btn-add-link');
+      if (addLinkBtn) {
+        addLinkBtn.addEventListener('click', () => {
+          const labelInput = document.getElementById('att-link-label');
+          const urlInput = document.getElementById('att-link-url');
+          const errEl = document.getElementById('att-error');
+          const url = urlInput.value.trim();
+          const label = labelInput.value.trim() || url;
+          if (!url) {
+            errEl.textContent = 'Please enter a valid URL.';
+            errEl.classList.remove('hidden');
+            return;
+          }
+          const normalizedUrl = /^https?:\/\//i.test(url) ? url : 'https://' + url;
+          modalAttachments.push({ id: 'att-' + Date.now(), type: 'link', name: label, url: normalizedUrl, size: null });
+          labelInput.value = '';
+          urlInput.value = '';
+          errEl.classList.add('hidden');
+          refreshAttList();
+        });
+      }
+
+      const fileInput = document.getElementById('att-file-input');
+      if (fileInput) {
+        fileInput.addEventListener('change', (e) => {
+          const file = e.target.files[0];
+          const errEl = document.getElementById('att-error');
+          if (!file) return;
+          if (file.size > MAX_FILE_SIZE_BYTES) {
+            errEl.textContent = `File "${file.name}" exceeds 10 MB limit (${formatBytes(file.size)}).`;
+            errEl.classList.remove('hidden');
+            fileInput.value = '';
+            return;
+          }
+          errEl.classList.add('hidden');
+          modalAttachments.push({
+            id: 'att-' + Date.now(),
+            type: 'file',
+            name: file.name,
+            url: '#',
+            size: file.size
+          });
+          fileInput.value = '';
+          refreshAttList();
+          showToast(`Attached ${file.name} (${formatBytes(file.size)})`, 'info');
+        });
+      }
+
+      const delBtn = document.getElementById('btn-delete-task');
+      if (delBtn && existing) {
+        delBtn.addEventListener('click', () => {
+          state.tasks = state.tasks.filter(t => t.id !== existing.id);
+          saveState();
+          closeModal();
+          showToast('Task deleted', 'info');
+          render();
+        });
+      }
+
+      const form = document.getElementById('task-modal-form');
+      if (form && !readOnly) {
+        form.addEventListener('submit', (e) => {
+          e.preventDefault();
+          const f = e.target;
+          const title = f.title.value.trim();
+          if (!title) return;
+          const raciC = Array.from(f.querySelectorAll('input[name="raciC"]:checked')).map(cb => cb.value);
+          const raciI = Array.from(f.querySelectorAll('input[name="raciI"]:checked')).map(cb => cb.value);
+
+          const taskData = {
+            title,
+            description: f.description.value.trim(),
+            status: f.status.value,
+            priority: f.priority.value,
+            dueDate: f.dueDate.value,
+            raci: {
+              R: f.raciR.value,
+              A: f.raciA.value,
+              C: raciC,
+              I: raciI
+            },
+            attachments: modalAttachments
+          };
+
+          if (existing) {
+            Object.assign(existing, taskData);
+            showToast('Task updated successfully', 'success');
+          } else {
+            state.tasks.push({
+              id: 't-' + Date.now(),
+              workspaceId: ws.id,
+              ...taskData
+            });
+            showToast('Task created on Kanban board', 'success');
+          }
+          saveState();
+          closeModal();
+          render();
+        });
+      }
+    }
+
+    // =========================================================================
+    // PEER REVIEW ACTIONS (US-08)
+    // =========================================================================
+    function setPeerRating(revieweeId, criterion, value) {
+      if (isInstructor()) return;
+      if (!ui.peerDrafts[revieweeId]) {
+        ui.peerDrafts[revieweeId] = { technical: 4, communication: 4, reliability: 4, comment: '' };
+      }
+      ui.peerDrafts[revieweeId][criterion] = value;
+      render();
+    }
+
+    function updatePeerComment(revieweeId, text) {
+      if (!ui.peerDrafts[revieweeId]) {
+        ui.peerDrafts[revieweeId] = { technical: 4, communication: 4, reliability: 4, comment: '' };
+      }
+      ui.peerDrafts[revieweeId].comment = text;
+    }
+
+    function submitPeerReview(revieweeId) {
+      if (isInstructor()) return;
+      const ws = getActiveWorkspace();
+      if (!ws) return;
+      if (revieweeId === state.currentUserId) {
+        showToast('Self-evaluation is strictly prohibited.', 'error');
+        return;
+      }
+      const already = state.peerReviews.some(r =>
+        r.workspaceId === ws.id &&
+        r.reviewerId === state.currentUserId &&
+        r.revieweeId === revieweeId &&
+        r.sprint === 'Sprint 1'
+      );
+      if (already) {
+        showToast('You have already submitted a locked review for this teammate.', 'warning');
+        return;
+      }
+
+      const draft = ui.peerDrafts[revieweeId] || { technical: 4, communication: 4, reliability: 4, comment: '' };
+      state.peerReviews.push({
+        id: 'pr-' + Date.now(),
+        workspaceId: ws.id,
+        sprint: 'Sprint 1',
+        reviewerId: state.currentUserId,
+        revieweeId,
+        technical: Number(draft.technical) || 4,
+        communication: Number(draft.communication) || 4,
+        reliability: Number(draft.reliability) || 4,
+        comment: (draft.comment || '').trim() || 'Solid contribution during Sprint 1.',
+        createdAt: getRelativeDate(0)
+      });
+      delete ui.peerDrafts[revieweeId];
+      saveState();
+      showToast('Anonymous Peer Review submitted! ICS scores recalculated.', 'success');
+      render();
+    }
+
+    // =========================================================================
+    // RESET DEMO DATA (In-App Confirmation Modal)
+    // =========================================================================
+    function openResetConfirmModal() {
+      openModal(`
+        <div class="p-6">
+          <div class="flex items-center gap-3 mb-3">
+            <div class="w-10 h-10 rounded-full bg-amber-100 text-amber-600 flex items-center justify-center shrink-0">${Icons.refresh}</div>
+            <div>
+              <h3 class="text-base font-bold text-slate-900">Reset Demo Data?</h3>
+              <p class="text-xs text-slate-500">Restores default Group 11 workspace, 6 tasks, and initial peer reviews.</p>
+            </div>
+          </div>
+          <p class="text-sm text-slate-600 mb-5">All local edits in this browser will be reset to the clean presentation state for your PjM 101 defense.</p>
+          <div class="flex justify-end gap-2">
+            <button onclick="closeModal()" class="px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 rounded-xl">Cancel</button>
+            <button onclick="confirmResetDemoData()" class="px-4 py-2 text-sm font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl shadow-sm">Reset Now</button>
+          </div>
+        </div>
+      `);
+    }
+
+    function confirmResetDemoData() {
+      localStorage.removeItem(STORAGE_KEY);
+      state = createInitialState();
+      filters = { search: '', memberId: 'all', raciRole: 'all', overdueOnly: false };
+      ui.peerDrafts = {};
+      saveState();
+      closeModal();
+      showToast('Demo data restored to clean presentation state.', 'success');
+      render();
+    }
+
+    // =========================================================================
+    // MODAL HELPERS
+    // =========================================================================
+    function openModal(innerHtml) {
+      const root = document.getElementById('modal-root');
+      root.innerHTML = `
+        <div id="modal-backdrop" class="fixed inset-0 z-40 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 animate-fade-in">
+          <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-xl overflow-hidden" onclick="event.stopPropagation()">
+            ${innerHtml}
+          </div>
+        </div>
+      `;
+      document.getElementById('modal-backdrop').addEventListener('click', closeModal);
+    }
+
+    function closeModal() {
+      const root = document.getElementById('modal-root');
+      if (root) root.innerHTML = '';
+    }
+
+    // =========================================================================
+    // RENDER: AUTH SCREEN (US-01)
+    // =========================================================================
+    function renderAuthScreen() {
+      const demoPersonas = state.users.slice(0, 4);
+      return `
+        <div class="min-h-screen bg-gradient-to-br from-navy-900 via-indigo-950 to-slate-900 flex items-center justify-center p-4">
+          <div class="w-full max-w-4xl grid grid-cols-1 lg:grid-cols-12 bg-white rounded-3xl shadow-2xl overflow-hidden border border-slate-200/20">
+            <!-- Left Branding Panel -->
+            <div class="lg:col-span-5 bg-gradient-to-br from-indigo-600 to-navy-900 p-8 text-white flex flex-col justify-between">
+              <div>
+                <div class="inline-flex items-center gap-2.5 px-3 py-1.5 rounded-full bg-white/10 border border-white/15 text-xs font-semibold mb-6">
+                  ${Icons.logo} <span>PjM 101 · Group 11</span>
+                </div>
+                <h1 class="text-3xl font-extrabold tracking-tight leading-tight">TaskPulse</h1>
+                <p class="text-indigo-200 text-sm mt-2 leading-relaxed">
+                  Student Group Project & Peer Evaluation Platform. Built with RACI ownership, Kanban tracking, and automated Individual Contribution Scores (ICS).
+                </p>
+                <div class="mt-6 space-y-2.5 text-xs text-indigo-100">
+                  <div class="flex items-center gap-2"><span class="text-emerald-400">${Icons.check}</span> Strictly 1 Accountable (A) per task (Meredith Ch. 6)</div>
+                  <div class="flex items-center gap-2"><span class="text-emerald-400">${Icons.check}</span> Live ICS = 60% Verified Tasks + 40% Peer Reviews</div>
+                  <div class="flex items-center gap-2"><span class="text-emerald-400">${Icons.check}</span> Read-Only Instructor Audit Mode</div>
+                </div>
+              </div>
+              <div class="pt-6 mt-6 border-t border-white/15 text-[11px] text-indigo-200">
+                Sponsor / Instructor: <span class="font-semibold text-white">Ruslan Zhulduzbayev</span>
+              </div>
+            </div>
+
+            <!-- Right Form & Quick Demo Switcher -->
+            <div class="lg:col-span-7 p-8">
+              <div class="flex items-center justify-between mb-6">
+                <h2 class="text-xl font-bold text-slate-900">${ui.authMode === 'login' ? 'Sign in to TaskPulse' : 'Create Student Account'}</h2>
+                <div class="inline-flex p-1 rounded-xl bg-slate-100 text-xs font-semibold">
+                  <button onclick="ui.authMode='login'; render();" class="px-3 py-1.5 rounded-lg transition ${ui.authMode === 'login' ? 'bg-white text-indigo-700 shadow-xs' : 'text-slate-500'}">Sign In</button>
+                  <button onclick="ui.authMode='register'; render();" class="px-3 py-1.5 rounded-lg transition ${ui.authMode === 'register' ? 'bg-white text-indigo-700 shadow-xs' : 'text-slate-500'}">Register</button>
+                </div>
+              </div>
+
+              <form id="auth-form" class="space-y-4">
+                ${ui.authMode === 'register' ? `
+                  <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Full Name</label>
+                    <input name="fullName" required placeholder="e.g., Aigerim K." class="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-xl focus:ring-2 focus:ring-indigo-500 outline-none" />
+                  </div>
+                ` : ''}
+                <div>
+                  <label class="block text-xs font-semibold text-slate-700 mb-1">University Email</label>
+                  <input type="email" name="email" required placeholder="student1.pm@university.edu" value="${ui.authMode === 'login' ? 'student1.pm@university.edu' : ''}" class="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-xl focus:ring-2 focus:ring-indigo-500 outline-none" />
+                </div>
+                ${ui.authMode === 'register' ? `
+                  <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Project Role</label>
+                    <select name="role" class="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-xl bg-white focus:ring-2 focus:ring-indigo-500 outline-none">
+                      <option value="PM">PM — Project Manager</option>
+                      <option value="DEV">DEV — Lead Developer</option>
+                      <option value="UX/QA">UX/QA — UI/UX & QA</option>
+                      <option value="Instructor">Instructor — Read-Only Sponsor</option>
+                    </select>
+                  </div>
+                ` : ''}
+                <button type="submit" class="w-full py-2.5 px-4 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-sm rounded-xl shadow-sm transition">
+                  ${ui.authMode === 'login' ? 'Sign In' : 'Create Account & Enter'}
+                </button>
+              </form>
+
+              <!-- Quick Demo Persona Switcher -->
+              <div class="mt-6 pt-6 border-t border-slate-200">
+                <div class="text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-3">Quick Demo Persona Switcher (1-Click Defense Login)</div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  ${demoPersonas.map(p => `
+                    <button onclick="switchPersona('${p.id}')" class="flex items-center gap-3 p-2.5 rounded-xl border border-slate-200 hover:border-indigo-400 hover:bg-indigo-50/50 text-left transition">
+                      <div class="w-9 h-9 rounded-full ${p.avatarColor} text-white text-xs font-bold flex items-center justify-center shrink-0">${getInitials(p.name)}</div>
+                      <div class="min-w-0">
+                        <div class="text-xs font-bold text-slate-900 truncate">${esc(p.name)}</div>
+                        <div class="text-[11px] text-slate-500 truncate">${esc(p.role)} · ${esc(p.roleTitle)}</div>
+                      </div>
+                    </button>
+                  `).join('')}
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    // =========================================================================
+    // RENDER: TOP NAVBAR
+    // =========================================================================
+    function renderHeader(user, ws, alerts) {
+      const readOnly = isInstructor();
+      const demoPersonas = state.users.slice(0, 4);
+
+      return `
+        <header class="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-200">
+          <div class="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
+            <!-- Brand & Workspace Selector -->
+            <div class="flex items-center gap-3 min-w-0">
+              <div class="flex items-center gap-2 text-indigo-600 shrink-0">
+                <div class="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center shadow-xs">${Icons.logo}</div>
+                <div class="hidden sm:block leading-tight">
+                  <div class="font-extrabold text-slate-900 text-base tracking-tight">TaskPulse</div>
+                  <div class="text-[10px] font-semibold text-slate-500 uppercase tracking-wider">PjM 101 · Group 11</div>
+                </div>
+              </div>
+
+              <div class="h-6 w-px bg-slate-200 hidden sm:block"></div>
+
+              <!-- Workspace Dropdown -->
+              <div class="flex items-center gap-1.5 min-w-0">
+                <select onchange="setActiveWorkspace(this.value)" class="max-w-[170px] sm:max-w-[230px] truncate text-xs sm:text-sm font-semibold text-slate-800 bg-slate-100 hover:bg-slate-200/70 border border-slate-200 rounded-xl px-3 py-1.5 outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer">
+                  ${state.workspaces.map(w => `<option value="${w.id}" ${w.id === ws?.id ? 'selected' : ''}>${esc(w.name)} (${esc(w.inviteCode)})</option>`).join('')}
+                </select>
+                <button onclick="openRosterModal()" title="Workspace Roster & Invite Code" class="p-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 text-xs font-semibold inline-flex items-center gap-1 shrink-0">
+                  ${Icons.users} <span class="hidden md:inline">${ws ? ws.memberIds.length : 0}/${MAX_WORKSPACE_MEMBERS}</span>
+                </button>
+                ${!readOnly ? `
+                  <button onclick="openCreateWorkspaceModal()" title="Create Workspace" class="hidden md:inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-indigo-50 hover:text-indigo-700 hover:border-indigo-200 text-slate-600 text-xs font-semibold transition">
+                    ${Icons.plus} New
+                  </button>
+                  <button onclick="openJoinWorkspaceModal()" title="Join Workspace with Invite Code" class="hidden md:inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-indigo-50 hover:text-indigo-700 hover:border-indigo-200 text-slate-600 text-xs font-semibold transition">
+                    Join
+                  </button>
+                ` : ''}
+              </div>
+            </div>
+
+            <!-- Right Utility Controls -->
+            <div class="flex items-center gap-2 shrink-0">
+              <!-- Reset Demo Data -->
+              <button onclick="openResetConfirmModal()" title="Reset Demo Data" class="p-2 rounded-xl text-slate-500 hover:text-indigo-700 hover:bg-indigo-50 transition" aria-label="Reset Demo Data">
+                ${Icons.refresh}
+              </button>
+
+              <!-- 24h & Overdue Notification Bell (US-06) -->
+              <div class="relative">
+                <button onclick="ui.notifOpen = !ui.notifOpen; ui.switcherOpen = false; render();" class="relative p-2 rounded-xl text-slate-600 hover:text-indigo-700 hover:bg-indigo-50 transition" title="Deadline Alerts (<24h & Overdue)">
+                  ${Icons.bell}
+                  ${alerts.length > 0 ? `<span class="absolute -top-0.5 -right-0.5 w-5 h-5 rounded-full bg-red-600 text-white text-[10px] font-bold flex items-center justify-center ring-2 ring-white">${alerts.length}</span>` : ''}
+                </button>
+                ${ui.notifOpen ? `
+                  <div class="absolute right-0 mt-2 w-80 sm:w-96 bg-white rounded-2xl shadow-xl border border-slate-200 z-50 overflow-hidden animate-fade-in">
+                    <div class="px-4 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+                      <span class="text-xs font-bold text-slate-800 uppercase tracking-wider">Automated 24h Reminders</span>
+                      <span class="text-[11px] font-semibold text-red-600">${alerts.length} active</span>
+                    </div>
+                    <div class="max-h-72 overflow-y-auto divide-y divide-slate-100">
+                      ${alerts.length === 0 ? `
+                        <div class="p-5 text-center text-xs text-slate-500">All tasks are on schedule! No overdue or &lt;24h alerts.</div>
+                      ` : alerts.map(a => `
+                        <button onclick="ui.notifOpen=false; openTaskModal('${a.task.id}');" class="w-full text-left p-3.5 hover:bg-slate-50 transition flex items-start gap-3">
+                          <span class="mt-0.5 px-2 py-0.5 rounded-md text-[10px] font-bold uppercase shrink-0 ${a.severity === 'overdue' ? 'bg-red-100 text-red-700' : 'bg-amber-100 text-amber-800'}">
+                            ${esc(a.label)}
+                          </span>
+                          <div class="min-w-0 flex-1">
+                            <div class="text-xs font-semibold text-slate-900 truncate">${esc(a.task.title)}</div>
+                            <div class="text-[11px] text-slate-500 mt-0.5">Targeted to <span class="font-semibold text-indigo-700">R: ${esc(a.targetName)}</span> · Due ${esc(a.task.dueDate)}</div>
+                          </div>
+                        </button>
+                      `).join('')}
+                    </div>
+                  </div>
+                ` : ''}
+              </div>
+
+              <!-- Quick Demo Persona Switcher + Profile -->
+              <div class="relative">
+                <button onclick="ui.switcherOpen = !ui.switcherOpen; ui.notifOpen = false; render();" class="flex items-center gap-2 pl-1.5 pr-2.5 py-1 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 transition">
+                  <div class="w-7 h-7 rounded-full ${user.avatarColor} text-white text-[11px] font-bold flex items-center justify-center">${getInitials(user.name)}</div>
+                  <div class="hidden sm:block text-left leading-tight">
+                    <div class="text-xs font-bold text-slate-900 max-w-[110px] truncate">${esc(user.name)}</div>
+                    <div class="text-[10px] font-semibold ${user.role === 'Instructor' ? 'text-amber-700' : 'text-indigo-600'}">${esc(user.role)}</div>
+                  </div>
+                </button>
+                ${ui.switcherOpen ? `
+                  <div class="absolute right-0 mt-2 w-72 bg-white rounded-2xl shadow-xl border border-slate-200 z-50 overflow-hidden animate-fade-in">
+                    <div class="px-4 py-3 bg-slate-50 border-b border-slate-200">
+                      <div class="text-[10px] font-bold uppercase tracking-wider text-slate-500">Quick Demo Switcher</div>
+                      <div class="text-xs text-slate-600 mt-0.5">Switch personas instantly for defense</div>
+                    </div>
+                    <div class="p-2 space-y-1">
+                      ${demoPersonas.map(p => `
+                        <button onclick="switchPersona('${p.id}')" class="w-full flex items-center justify-between gap-2 p-2 rounded-xl text-left transition ${p.id === user.id ? 'bg-indigo-50 border border-indigo-200' : 'hover:bg-slate-50'}">
+                          <div class="flex items-center gap-2.5 min-w-0">
+                            <div class="w-7 h-7 rounded-full ${p.avatarColor} text-white text-[10px] font-bold flex items-center justify-center shrink-0">${getInitials(p.name)}</div>
+                            <div class="min-w-0">
+                              <div class="text-xs font-bold text-slate-900 truncate">${esc(p.name)}</div>
+                              <div class="text-[10px] text-slate-500 truncate">${esc(p.roleTitle)}</div>
+                            </div>
+                          </div>
+                          <span class="px-1.5 py-0.5 rounded text-[10px] font-bold ${p.role === 'Instructor' ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-slate-700'}">${esc(p.role)}</span>
+                        </button>
+                      `).join('')}
+                    </div>
+                    <div class="p-2 border-t border-slate-200 bg-slate-50">
+                      <button onclick="signOut()" class="w-full flex items-center justify-center gap-1.5 py-2 text-xs font-semibold text-red-600 hover:bg-red-50 rounded-xl transition">
+                        ${Icons.logout} Sign Out
+                      </button>
+                    </div>
+                  </div>
+                ` : ''}
+              </div>
+            </div>
+          </div>
+
+          <!-- Sub-Navigation Tabs -->
+          <div class="max-w-7xl mx-auto px-4 sm:px-6 flex items-center justify-between border-t border-slate-100 overflow-x-auto">
+            <nav class="flex items-center gap-1 py-1.5">
+              ${[
+                { id: 'board', label: 'Kanban Board', icon: Icons.kanban },
+                { id: 'peer', label: 'Peer Review', icon: Icons.peer },
+                { id: 'analytics', label: 'ICS & Analytics', icon: Icons.chart },
+                { id: 'instructor', label: 'Instructor View', icon: Icons.shield }
+              ].map(tab => {
+                const active = state.activeTab === tab.id;
+                return `
+                  <button onclick="state.activeTab='${tab.id}'; saveState(); render();" class="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap transition ${active ? 'bg-indigo-600 text-white shadow-xs' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'}">
+                    ${tab.icon} ${tab.label}
+                  </button>
+                `;
+              }).join('')}
+            </nav>
+
+            <!-- Mobile workspace quick actions -->
+            ${!readOnly ? `
+              <div class="flex md:hidden items-center gap-1.5 pl-2">
+                <button onclick="openCreateWorkspaceModal()" class="px-2.5 py-1.5 text-xs font-semibold bg-slate-100 rounded-lg text-slate-700">+WS</button>
+                <button onclick="openJoinWorkspaceModal()" class="px-2.5 py-1.5 text-xs font-semibold bg-slate-100 rounded-lg text-slate-700">Join</button>
+              </div>
+            ` : ''}
+          </div>
+        </header>
+      `;
+    }
+
+    // =========================================================================
+    // RENDER: READ-ONLY INSTRUCTOR BANNER
+    // =========================================================================
+    function renderReadOnlyBanner() {
+      if (!isInstructor() && state.activeTab !== 'instructor') return '';
+      const actualInstructor = isInstructor();
+      return `
+        <div class="bg-amber-50 border-b border-amber-200">
+          <div class="max-w-7xl mx-auto px-4 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div class="flex items-center gap-2 text-amber-900 font-semibold">
+              <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-200/80 text-amber-950 font-bold uppercase tracking-wider text-[10px]">
+                ${Icons.lock} READ-ONLY INSTRUCTOR AUDIT MODE
+              </span>
+              <span>
+                ${actualInstructor
+                  ? 'Logged in as Ruslan Zhulduzbayev (Course Instructor / Sponsor). All editing, drag-and-drop, and peer submissions are disabled.'
+                  : 'Previewing Instructor Monitoring Dashboard. Switch to Ruslan Zhulduzbayev in the top-right switcher to enforce full read-only lock across all tabs.'}
+              </span>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    // =========================================================================
+    // RENDER: COMPACT ICS STRIP ABOVE KANBAN BOARD
+    // =========================================================================
+    function renderICSSummaryStrip(icsData, ws) {
+      return `
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs mb-5">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <div class="flex items-center gap-2">
+              <h2 class="text-sm font-bold text-slate-900">Live Individual Contribution Score (ICS)</h2>
+              <span class="hidden sm:inline-block text-[11px] font-medium text-slate-500 bg-slate-100 px-2.5 py-0.5 rounded-full">
+                Formula: 60% Verified Done Tasks (R/A) + 40% Peer Review Avg
+              </span>
+            </div>
+            <button onclick="state.activeTab='analytics'; saveState(); render();" class="text-xs font-semibold text-indigo-600 hover:text-indigo-800">View Full Breakdown →</button>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            ${icsData.map(item => `
+              <div class="p-3 rounded-xl border border-slate-200/80 bg-slate-50/70 flex flex-col gap-2">
+                <div class="flex items-center justify-between gap-2">
+                  <div class="flex items-center gap-2 min-w-0">
+                    <div class="w-7 h-7 rounded-full ${item.member.avatarColor} text-white text-[10px] font-bold flex items-center justify-center shrink-0">${getInitials(item.member.name)}</div>
+                    <div class="min-w-0">
+                      <div class="text-xs font-bold text-slate-900 truncate">${esc(item.member.name)} <span class="text-slate-400 font-medium">(${esc(item.member.role)})</span></div>
+                      <div class="text-[10px] text-slate-500">${item.doneCount} Done · Peer: ${item.reviewCount > 0 ? item.peerAvg5 + '/5' : 'N/A'}</div>
+                    </div>
+                  </div>
+                  <div class="text-right shrink-0">
+                    <div class="text-sm font-extrabold ${item.isFreeRidingRisk ? 'text-red-600' : 'text-indigo-700'}">${item.ics}%</div>
+                  </div>
+                </div>
+                <div class="w-full h-2 rounded-full bg-slate-200 overflow-hidden">
+                  <div class="h-full rounded-full transition-all duration-300 ${item.isFreeRidingRisk ? 'bg-red-500' : (item.ics >= 75 ? 'bg-emerald-500' : 'bg-indigo-600')}" style="width: ${item.ics}%"></div>
+                </div>
+                <div class="flex items-center justify-between">
+                  <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold border ${item.statusPill.classes}">${item.statusPill.label}</span>
+                  <span class="text-[10px] text-slate-400">Task ${item.taskScore}% · Peer ${item.peerScore}%</span>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      `;
+    }
+
+    // =========================================================================
+    // RENDER: KANBAN BOARD VIEW (US-04, US-05, US-06, US-07, US-10)
+    // =========================================================================
+    function renderKanbanView(ws, icsData) {
+      const readOnly = isInstructor();
+      const members = getWorkspaceMembers(ws);
+      const allTasks = getWorkspaceTasks(ws.id);
+
+      // Apply Filters
+      const filteredTasks = allTasks.filter(t => {
+        if (filters.search && !t.title.toLowerCase().includes(filters.search.toLowerCase()) && !(t.description || '').toLowerCase().includes(filters.search.toLowerCase())) {
+          return false;
+        }
+        if (filters.memberId !== 'all') {
+          if (filters.raciRole === 'R') {
+            if (t.raci.R !== filters.memberId) return false;
+          } else if (filters.raciRole === 'A') {
+            if (t.raci.A !== filters.memberId) return false;
+          } else {
+            const involved = [t.raci.R, t.raci.A, ...(t.raci.C || []), ...(t.raci.I || [])];
+            if (!involved.includes(filters.memberId)) return false;
+          }
+        } else if (filters.raciRole !== 'all') {
+          // If filtering by RACI role without specific member, filter by current user
+          if (filters.raciRole === 'R' && t.raci.R !== state.currentUserId) return false;
+          if (filters.raciRole === 'A' && t.raci.A !== state.currentUserId) return false;
+        }
+        if (filters.overdueOnly) {
+          const ds = getDueStatus(t.dueDate, t.status);
+          if (ds.type !== 'overdue') return false;
+        }
+        return true;
+      });
+
+      const prioColors = {
+        'Critical': 'bg-red-100 text-red-700',
+        'High': 'bg-amber-100 text-amber-800',
+        'Medium': 'bg-indigo-50 text-indigo-700',
+        'Low': 'bg-slate-100 text-slate-600'
+      };
+
+      const colAccents = {
+        'To Do': 'bg-slate-400',
+        'In Progress': 'bg-indigo-500',
+        'Review': 'bg-amber-500',
+        'Done': 'bg-emerald-500'
+      };
+
+      return `
+        <div class="animate-fade-in">
+          ${renderICSSummaryStrip(icsData, ws)}
+
+          <!-- Filter & Action Bar -->
+          <div class="bg-white rounded-2xl border border-slate-200 p-3.5 mb-5 shadow-xs flex flex-wrap items-center justify-between gap-3">
+            <div class="flex flex-wrap items-center gap-2 flex-1 min-w-[240px]">
+              <!-- Search -->
+              <div class="relative flex-1 min-w-[180px] max-w-xs">
+                <span class="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400">${Icons.search}</span>
+                <input id="filter-search" type="text" value="${esc(filters.search)}" placeholder="Search tasks..." class="w-full pl-9 pr-3 py-2 text-xs sm:text-sm border border-slate-200 rounded-xl bg-slate-50 focus:bg-white focus:ring-2 focus:ring-indigo-500 outline-none" />
+              </div>
+
+              <!-- Member Filter -->
+              <select onchange="filters.memberId=this.value; render();" class="px-3 py-2 text-xs sm:text-sm border border-slate-200 rounded-xl bg-slate-50 font-medium text-slate-700 outline-none focus:ring-2 focus:ring-indigo-500">
+                <option value="all" ${filters.memberId === 'all' ? 'selected' : ''}>All Members</option>
+                ${members.map(m => `<option value="${m.id}" ${filters.memberId === m.id ? 'selected' : ''}>${esc(m.name)} (${esc(m.role)})</option>`).join('')}
+              </select>
+
+              <!-- RACI Role Filter -->
+              <select onchange="filters.raciRole=this.value; render();" class="px-3 py-2 text-xs sm:text-sm border border-slate-200 rounded-xl bg-slate-50 font-medium text-slate-700 outline-none focus:ring-2 focus:ring-indigo-500">
+                <option value="all" ${filters.raciRole === 'all' ? 'selected' : ''}>Any RACI Role</option>
+                <option value="R" ${filters.raciRole === 'R' ? 'selected' : ''}>Responsible (R)</option>
+                <option value="A" ${filters.raciRole === 'A' ? 'selected' : ''}>Accountable (A)</option>
+              </select>
+
+              <!-- Overdue Toggle -->
+              <button onclick="filters.overdueOnly=!filters.overdueOnly; render();" class="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-xl border transition ${filters.overdueOnly ? 'bg-red-600 text-white border-red-700' : 'bg-white text-slate-700 border-slate-200 hover:bg-red-50 hover:text-red-700'}">
+                ${Icons.alert} Overdue Only
+              </button>
+
+              ${(filters.search || filters.memberId !== 'all' || filters.raciRole !== 'all' || filters.overdueOnly) ? `
+                <button onclick="filters={search:'',memberId:'all',raciRole:'all',overdueOnly:false}; render();" class="text-xs font-semibold text-slate-500 hover:text-indigo-600 px-2">Clear</button>
+              ` : ''}
+            </div>
+
+            ${!readOnly ? `
+              <button onclick="openTaskModal(null, 'To Do')" class="inline-flex items-center gap-1.5 px-4 py-2 text-xs sm:text-sm font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl shadow-sm transition shrink-0">
+                ${Icons.plus} New Task
+              </button>
+            ` : ''}
+          </div>
+
+          <!-- 4-Column Kanban Grid -->
+          <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4 items-start">
+            ${COLUMNS.map((col, colIdx) => {
+              const colTasks = filteredTasks.filter(t => t.status === col);
+              return `
+                <div class="kanban-col bg-slate-100/80 rounded-2xl border-2 border-slate-200/80 p-3 flex flex-col gap-3"
+                     data-col="${col}"
+                     ondragover="event.preventDefault(); this.classList.add('drag-over');"
+                     ondragleave="this.classList.remove('drag-over');"
+                     ondrop="event.preventDefault(); this.classList.remove('drag-over'); if(ui.draggedTaskId){ moveTaskStatus(ui.draggedTaskId, '${col}'); ui.draggedTaskId=null; }">
+                  <!-- Column Header -->
+                  <div class="flex items-center justify-between px-1">
+                    <div class="flex items-center gap-2">
+                      <span class="w-2.5 h-2.5 rounded-full ${colAccents[col]}"></span>
+                      <h3 class="text-sm font-bold text-slate-800">${col}</h3>
+                      <span class="px-2 py-0.5 rounded-full bg-white border border-slate-200 text-xs font-bold text-slate-600">${colTasks.length}</span>
+                    </div>
+                    ${!readOnly ? `
+                      <button onclick="openTaskModal(null, '${col}')" title="Add task to ${col}" class="p-1 rounded-lg text-slate-400 hover:text-indigo-600 hover:bg-white transition">${Icons.plus}</button>
+                    ` : ''}
+                  </div>
+
+                  <!-- Cards -->
+                  <div class="space-y-3 flex-1">
+                    ${colTasks.length === 0 ? `
+                      <div class="py-10 px-4 text-center rounded-xl border border-dashed border-slate-300 text-xs text-slate-400">
+                        No tasks in ${col}
+                      </div>
+                    ` : colTasks.map(task => {
+                      const ds = getDueStatus(task.dueDate, task.status);
+                      const isOverdue = ds.type === 'overdue';
+                      const isSoon = ds.type === 'soon';
+                      const rUser = getUserById(task.raci.R);
+                      const aUser = getUserById(task.raci.A);
+                      const attachments = task.attachments || [];
+
+                      return `
+                        <div class="task-card bg-white rounded-xl p-3.5 border shadow-xs ${isOverdue ? 'border-red-300 ring-1 ring-red-200 bg-red-50/20' : 'border-slate-200'}"
+                             draggable="${!readOnly}"
+                             ondragstart="ui.draggedTaskId='${task.id}'; this.classList.add('dragging');"
+                             ondragend="this.classList.remove('dragging'); ui.draggedTaskId=null;">
+                          <!-- Top Row: Priority + Overdue Badge + Edit -->
+                          <div class="flex items-center justify-between gap-2 mb-2">
+                            <div class="flex items-center gap-1.5 flex-wrap">
+                              <span class="px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wide ${prioColors[task.priority] || prioColors.Medium}">${esc(task.priority)}</span>
+                              ${isOverdue ? `<span class="px-2 py-0.5 rounded-md text-[10px] font-extrabold uppercase bg-red-600 text-white tracking-wide">OVERDUE</span>` : ''}
+                              ${isSoon ? `<span class="px-2 py-0.5 rounded-md text-[10px] font-bold uppercase bg-amber-100 text-amber-800">&lt;24H</span>` : ''}
+                            </div>
+                            <button onclick="openTaskModal('${task.id}')" class="p-1 rounded-lg text-slate-400 hover:text-indigo-600 hover:bg-slate-100 transition" title="${readOnly ? 'View Task Details' : 'Edit Task'}">
+                              ${Icons.edit}
+                            </button>
+                          </div>
+
+                          <!-- Title & Description -->
+                          <h4 onclick="openTaskModal('${task.id}')" class="text-sm font-bold text-slate-900 leading-snug cursor-pointer hover:text-indigo-700 transition">${esc(task.title)}</h4>
+                          ${task.description ? `<p class="text-xs text-slate-500 mt-1 line-clamp-2 leading-relaxed">${esc(task.description)}</p>` : ''}
+
+                          <!-- RACI Badges (R = Indigo, A = Amber) -->
+                          <div class="flex flex-wrap items-center gap-1.5 mt-3">
+                            <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200" title="Responsible (Doer)">
+                              <span class="font-extrabold">R:</span> ${esc(rUser ? rUser.name : 'Unassigned')}
+                            </span>
+                            <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-amber-50 text-amber-800 border border-amber-300" title="Accountable (Single Owner)">
+                              <span class="font-extrabold">A:</span> ${esc(aUser ? aUser.name : 'Unassigned')}
+                            </span>
+                          </div>
+
+                          <!-- Attachment Chips (US-10) -->
+                          ${attachments.length > 0 ? `
+                            <div class="flex flex-wrap gap-1.5 mt-2.5">
+                              ${attachments.map(att => `
+                                ${att.type === 'link'
+                                  ? `<a href="${esc(att.url)}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-100 hover:bg-indigo-50 text-[10px] font-medium text-slate-700 hover:text-indigo-700 border border-slate-200 max-w-full truncate">
+                                       ${Icons.link} <span class="truncate max-w-[140px]">${esc(att.name)}</span>
+                                     </a>`
+                                  : `<span onclick="openTaskModal('${task.id}')" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-100 text-[10px] font-medium text-slate-700 border border-slate-200 cursor-pointer max-w-full truncate">
+                                       ${Icons.paperclip} <span class="truncate max-w-[130px]">${esc(att.name)}</span>
+                                     </span>`
+                                }
+                              `).join('')}
+                            </div>
+                          ` : ''}
+
+                          <!-- Footer: Due Date + Touch/Trackpad Quick Move Buttons -->
+                          <div class="flex items-center justify-between gap-2 mt-3 pt-2.5 border-t border-slate-100">
+                            <div class="inline-flex items-center gap-1 text-[11px] font-medium ${isOverdue ? 'text-red-600 font-bold' : (isSoon ? 'text-amber-700 font-semibold' : 'text-slate-500')}">
+                              ${Icons.calendar} ${esc(task.status === 'Done' ? 'Completed' : ds.label)}
+                            </div>
+                            ${!readOnly ? `
+                              <div class="flex items-center gap-1">
+                                <button onclick="stepTaskColumn('${task.id}', -1)" ${colIdx === 0 ? 'disabled' : ''} title="Move Left" class="p-1 rounded-lg border border-slate-200 text-slate-600 hover:bg-indigo-50 hover:text-indigo-700 disabled:opacity-30 disabled:pointer-events-none transition">
+                                  ${Icons.arrowLeft}
+                                </button>
+                                <button onclick="stepTaskColumn('${task.id}', 1)" ${colIdx === COLUMNS.length - 1 ? 'disabled' : ''} title="Move Right" class="p-1 rounded-lg border border-slate-200 text-slate-600 hover:bg-indigo-50 hover:text-indigo-700 disabled:opacity-30 disabled:pointer-events-none transition">
+                                  ${Icons.arrowRight}
+                                </button>
+                              </div>
+                            ` : ''}
+                          </div>
+                        </div>
+                      `;
+                    }).join('')}
+                  </div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        </div>
+      `;
+    }
+
+    // =========================================================================
+    // RENDER: PEER REVIEW MODULE (US-08)
+    // =========================================================================
+    function renderPeerReviewView(ws, icsData) {
+      const readOnly = isInstructor();
+      const members = getWorkspaceMembers(ws);
+      // Strictly exclude current user to prevent self-rating!
+      const teammates = members.filter(m => m.id !== state.currentUserId);
+      const wsReviews = getWorkspaceReviews(ws.id);
+
+      return `
+        <div class="space-y-6 animate-fade-in">
+          <div class="bg-white rounded-2xl border border-slate-200 p-6 shadow-xs flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <div class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 text-xs font-bold mb-2">
+                Sprint 1 End-of-Sprint Evaluation
+              </div>
+              <h2 class="text-xl font-extrabold text-slate-900">Anonymous Peer Review Module</h2>
+              <p class="text-sm text-slate-500 mt-1">
+                Evaluate your teammates on 3 RACI-aligned rubrics (1–5 scale). Self-evaluation is automatically blocked, and submissions are anonymized before feeding into the 40% Peer component of ICS.
+              </p>
+            </div>
+            <div class="px-4 py-3 rounded-xl bg-slate-50 border border-slate-200 text-right">
+              <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Your Progress</div>
+              <div class="text-lg font-extrabold text-indigo-700">
+                ${readOnly ? 'Read-Only' : `${wsReviews.filter(r => r.reviewerId === state.currentUserId).length} / ${teammates.length} Submitted`}
+              </div>
+            </div>
+          </div>
+
+          ${readOnly ? `
+            <div class="p-4 rounded-2xl bg-amber-50 border border-amber-200 text-sm text-amber-900 font-medium flex items-center gap-2.5">
+              ${Icons.lock} You are viewing as Course Instructor. Peer review submission forms are disabled; anonymized aggregate summaries are shown below.
+            </div>
+          ` : `
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+              ${teammates.length === 0 ? `
+                <div class="col-span-full bg-white rounded-2xl border border-slate-200 p-8 text-center text-sm text-slate-500">
+                  No other teammates in this workspace yet. Invite teammates via the Roster button above.
+                </div>
+              ` : teammates.map(tm => {
+                const existingReview = wsReviews.find(r => r.reviewerId === state.currentUserId && r.revieweeId === tm.id && r.sprint === 'Sprint 1');
+                const draft = ui.peerDrafts[tm.id] || { technical: 4, communication: 4, reliability: 4, comment: '' };
+                const tmStats = icsData.find(x => x.member.id === tm.id);
+
+                return `
+                  <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs flex flex-col justify-between">
+                    <div>
+                      <div class="flex items-center justify-between gap-3 pb-4 border-b border-slate-100">
+                        <div class="flex items-center gap-3">
+                          <div class="w-11 h-11 rounded-full ${tm.avatarColor} text-white text-sm font-bold flex items-center justify-center">${getInitials(tm.name)}</div>
+                          <div>
+                            <h3 class="text-base font-bold text-slate-900">${esc(tm.name)}</h3>
+                            <p class="text-xs text-slate-500">${esc(tm.role)} · ${tmStats ? tmStats.doneCount : 0} Done Tasks</p>
+                          </div>
+                        </div>
+                        ${existingReview
+                          ? `<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-bold">${Icons.check} Submitted & Locked</span>`
+                          : `<span class="px-2.5 py-1 rounded-full bg-amber-50 text-amber-700 border border-amber-200 text-xs font-semibold">Pending Review</span>`
+                        }
+                      </div>
+
+                      ${existingReview ? `
+                        <div class="py-5 space-y-3">
+                          <div class="grid grid-cols-3 gap-2 text-center">
+                            <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200">
+                              <div class="text-[10px] font-semibold uppercase text-slate-500">Technical</div>
+                              <div class="text-base font-extrabold text-indigo-700 mt-0.5">${existingReview.technical} / 5</div>
+                            </div>
+                            <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200">
+                              <div class="text-[10px] font-semibold uppercase text-slate-500">Comm.</div>
+                              <div class="text-base font-extrabold text-indigo-700 mt-0.5">${existingReview.communication} / 5</div>
+                            </div>
+                            <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200">
+                              <div class="text-[10px] font-semibold uppercase text-slate-500">Reliability</div>
+                              <div class="text-base font-extrabold text-indigo-700 mt-0.5">${existingReview.reliability} / 5</div>
+                            </div>
+                          </div>
+                          <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-600 italic">
+                            "${esc(existingReview.comment)}"
+                          </div>
+                          <p class="text-[11px] text-slate-400 flex items-center gap-1">${Icons.lock} Duplicate submissions are blocked for Sprint 1. Stored anonymously.</p>
+                        </div>
+                      ` : `
+                        <div class="py-4 space-y-4">
+                          ${[
+                            { key: 'technical', label: 'Technical Delivery', desc: 'Code/design quality & task completion' },
+                            { key: 'communication', label: 'Communication', desc: 'Stand-up responsiveness & clarity' },
+                            { key: 'reliability', label: 'Reliability', desc: 'Meeting deadlines & RACI accountability' }
+                          ].map(crit => `
+                            <div class="flex flex-wrap items-center justify-between gap-2">
+                              <div>
+                                <div class="text-xs font-bold text-slate-800">${crit.label}</div>
+                                <div class="text-[11px] text-slate-500">${crit.desc}</div>
+                              </div>
+                              <div class="flex items-center gap-1">
+                                ${[1, 2, 3, 4, 5].map(val => `
+                                  <button type="button" onclick="setPeerRating('${tm.id}', '${crit.key}', ${val})" class="p-1 rounded-lg hover:bg-amber-50 transition" title="${val} out of 5">
+                                    ${Icons.star(val <= draft[crit.key])}
+                                  </button>
+                                `).join('')}
+                                <span class="ml-1.5 text-xs font-bold text-slate-700 w-6 text-right">${draft[crit.key]}/5</span>
+                              </div>
+                            </div>
+                          `).join('')}
+
+                          <div>
+                            <label class="block text-xs font-bold text-slate-700 mb-1">Constructive Feedback (Anonymized)</label>
+                            <textarea rows="2" oninput="updatePeerComment('${tm.id}', this.value)" placeholder="Share specific strengths or suggestions for next sprint..." class="w-full px-3 py-2 text-xs border border-slate-300 rounded-xl focus:ring-2 focus:ring-indigo-500 outline-none">${esc(draft.comment)}</textarea>
+                          </div>
+                        </div>
+
+                        <div class="pt-3 border-t border-slate-100 flex justify-end">
+                          <button onclick="submitPeerReview('${tm.id}')" class="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl shadow-sm transition">
+                            ${Icons.check} Submit Anonymous Review
+                          </button>
+                        </div>
+                      `}
+                    </div>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          `}
+
+          <!-- Anonymized Team Aggregate Summary -->
+          <div class="bg-white rounded-2xl border border-slate-200 p-6 shadow-xs">
+            <h3 class="text-base font-bold text-slate-900 mb-1">Anonymized Aggregate Peer Averages</h3>
+            <p class="text-xs text-slate-500 mb-4">Reviewer identities are never revealed. Scores immediately recalculate the ICS leaderboard.</p>
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+              ${icsData.map(item => `
+                <div class="p-4 rounded-xl bg-slate-50 border border-slate-200">
+                  <div class="flex items-center justify-between mb-2">
+                    <span class="text-sm font-bold text-slate-900">${esc(item.member.name)}</span>
+                    <span class="text-xs font-extrabold text-indigo-700">${item.reviewCount > 0 ? item.peerAvg5 + ' / 5.0' : 'No reviews yet'}</span>
+                  </div>
+                  <div class="w-full h-2 rounded-full bg-slate-200 overflow-hidden mb-2">
+                    <div class="h-full bg-amber-400 rounded-full" style="width: ${item.peerScore}%"></div>
+                  </div>
+                  <div class="text-[11px] text-slate-500">${item.reviewCount} anonymous review(s) received · Normalized: ${item.peerScore}%</div>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    // =========================================================================
+    // RENDER: ANALYTICS & ICS DETAILED VIEW (US-10)
+    // =========================================================================
+    function renderAnalyticsView(ws, icsData) {
+      const tasks = getWorkspaceTasks(ws.id);
+      const doneCount = tasks.filter(t => t.status === 'Done').length;
+      const overdueCount = tasks.filter(t => getDueStatus(t.dueDate, t.status).type === 'overdue').length;
+      const completionPct = tasks.length > 0 ? Math.round((doneCount / tasks.length) * 100) : 0;
+
+      return `
+        <div class="space-y-6 animate-fade-in">
+          <!-- Formula Transparency Banner -->
+          <div class="bg-gradient-to-r from-navy-900 to-indigo-900 rounded-2xl p-6 text-white shadow-md">
+            <div class="flex flex-wrap items-center justify-between gap-4">
+              <div>
+                <div class="text-xs font-bold uppercase tracking-wider text-indigo-300 mb-1">Transparent Contribution Algorithm</div>
+                <h2 class="text-xl font-extrabold">Individual Contribution Score (ICS) Breakdown</h2>
+                <p class="text-sm text-indigo-100 mt-1">
+                  <span class="font-bold text-white">ICS = 60% Verified Task Score</span> (Done tasks weighted: R = 1.0 pt, A = 0.5 pt) <span class="font-bold text-white">+ 40% Peer Review Average</span> (normalized 1–5 → 0–100%).
+                </p>
+              </div>
+              <div class="flex items-center gap-3">
+                <div class="px-4 py-2.5 rounded-xl bg-white/10 border border-white/15 text-center">
+                  <div class="text-lg font-extrabold">${completionPct}%</div>
+                  <div class="text-[10px] uppercase tracking-wider text-indigo-200">MVP Done</div>
+                </div>
+                <div class="px-4 py-2.5 rounded-xl bg-white/10 border border-white/15 text-center">
+                  <div class="text-lg font-extrabold ${overdueCount > 0 ? 'text-red-300' : 'text-emerald-300'}">${overdueCount}</div>
+                  <div class="text-[10px] uppercase tracking-wider text-indigo-200">Overdue</div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Detailed ICS Cards -->
+          <div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
+            ${icsData.map(item => `
+              <div class="bg-white rounded-2xl border ${item.isFreeRidingRisk ? 'border-red-300 ring-1 ring-red-100' : 'border-slate-200'} p-5 shadow-xs space-y-4">
+                <div class="flex items-center justify-between">
+                  <div class="flex items-center gap-3">
+                    <div class="w-11 h-11 rounded-full ${item.member.avatarColor} text-white text-sm font-bold flex items-center justify-center">${getInitials(item.member.name)}</div>
+                    <div>
+                      <div class="text-base font-bold text-slate-900">${esc(item.member.name)}</div>
+                      <div class="text-xs text-slate-500">${esc(item.member.roleTitle)}</div>
+                    </div>
+                  </div>
+                  <div class="text-2xl font-extrabold ${item.isFreeRidingRisk ? 'text-red-600' : 'text-indigo-700'}">${item.ics}%</div>
+                </div>
+
+                <div class="w-full h-3 rounded-full bg-slate-100 overflow-hidden">
+                  <div class="h-full rounded-full transition-all duration-300 ${item.isFreeRidingRisk ? 'bg-red-500' : (item.ics >= 75 ? 'bg-emerald-500' : 'bg-indigo-600')}" style="width: ${item.ics}%"></div>
+                </div>
+
+                <div class="grid grid-cols-2 gap-2.5 text-xs">
+                  <div class="p-3 rounded-xl bg-indigo-50/70 border border-indigo-100">
+                    <div class="text-[10px] font-bold uppercase text-indigo-600">60% Task Score</div>
+                    <div class="text-base font-extrabold text-indigo-950 mt-0.5">${item.taskScore}%</div>
+                    <div class="text-[11px] text-slate-500">${item.doneCount} Done (${item.weightedPoints.toFixed(1)} pts)</div>
+                  </div>
+                  <div class="p-3 rounded-xl bg-amber-50/70 border border-amber-100">
+                    <div class="text-[10px] font-bold uppercase text-amber-700">40% Peer Score</div>
+                    <div class="text-base font-extrabold text-amber-950 mt-0.5">${item.peerScore}%</div>
+                    <div class="text-[11px] text-slate-500">${item.reviewCount > 0 ? item.peerAvg5 + '/5 avg' : '0 reviews'}</div>
+                  </div>
+                </div>
+
+                <div class="flex items-center justify-between pt-2 border-t border-slate-100">
+                  <span class="px-2.5 py-1 rounded-full text-xs font-bold border ${item.statusPill.classes}">${item.statusPill.label}</span>
+                  <span class="text-xs text-slate-500">R:${item.raci.R} · A:${item.raci.A} · C:${item.raci.C} · I:${item.raci.I}</span>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      `;
+    }
+
+    // =========================================================================
+    // RENDER: INSTRUCTOR READ-ONLY MONITORING VIEW (US-09)
+    // =========================================================================
+    function renderInstructorView(ws, icsData) {
+      const tasks = getWorkspaceTasks(ws.id);
+      const reviews = getWorkspaceReviews(ws.id);
+      const total = tasks.length;
+      const done = tasks.filter(t => t.status === 'Done').length;
+      const overdue = tasks.filter(t => getDueStatus(t.dueDate, t.status).type === 'overdue').length;
+      const onTime = total - overdue;
+      const completionPct = total > 0 ? Math.round((done / total) * 100) : 0;
+      const atRiskMembers = icsData.filter(x => x.isFreeRidingRisk);
+
+      return `
+        <div class="space-y-6 animate-fade-in">
+          <!-- Group Health KPI Strip -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs">
+              <div class="text-xs font-semibold uppercase tracking-wider text-slate-500">Overall Completion</div>
+              <div class="flex items-baseline justify-between mt-2">
+                <span class="text-3xl font-extrabold text-indigo-700">${completionPct}%</span>
+                <span class="text-xs font-semibold text-slate-500">${done} / ${total} tasks</span>
+              </div>
+              <div class="w-full h-2 rounded-full bg-slate-100 mt-3 overflow-hidden">
+                <div class="h-full bg-indigo-600 rounded-full" style="width: ${completionPct}%"></div>
+              </div>
+            </div>
+
+            <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs">
+              <div class="text-xs font-semibold uppercase tracking-wider text-slate-500">Schedule Health</div>
+              <div class="flex items-baseline justify-between mt-2">
+                <span class="text-3xl font-extrabold ${overdue > 0 ? 'text-red-600' : 'text-emerald-600'}">${overdue}</span>
+                <span class="text-xs font-semibold text-slate-500">Overdue vs ${onTime} On-Time</span>
+              </div>
+              <div class="mt-3 text-xs font-medium ${overdue > 0 ? 'text-red-600' : 'text-emerald-600'}">
+                ${overdue > 0 ? 'Action needed: overdue deliverables detected' : 'All deliverables on track'}
+              </div>
+            </div>
+
+            <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs">
+              <div class="text-xs font-semibold uppercase tracking-wider text-slate-500">Team Roster</div>
+              <div class="flex items-baseline justify-between mt-2">
+                <span class="text-3xl font-extrabold text-slate-900">${icsData.length}</span>
+                <span class="text-xs font-semibold text-slate-500">of ${MAX_WORKSPACE_MEMBERS} max</span>
+              </div>
+              <div class="mt-3 text-xs text-slate-500">Invite Code: <span class="font-mono font-bold text-indigo-700">${esc(ws.inviteCode)}</span></div>
+            </div>
+
+            <div class="bg-white rounded-2xl border ${atRiskMembers.length > 0 ? 'border-red-300 bg-red-50/30' : 'border-emerald-200 bg-emerald-50/30'} p-5 shadow-xs">
+              <div class="text-xs font-semibold uppercase tracking-wider text-slate-600">Free-Riding Risk Audit</div>
+              <div class="flex items-baseline justify-between mt-2">
+                <span class="text-3xl font-extrabold ${atRiskMembers.length > 0 ? 'text-red-600' : 'text-emerald-700'}">${atRiskMembers.length}</span>
+                <span class="text-xs font-semibold text-slate-600">Flagged Member(s)</span>
+              </div>
+              <div class="mt-3 text-xs font-semibold ${atRiskMembers.length > 0 ? 'text-red-700' : 'text-emerald-700'}">
+                ${atRiskMembers.length > 0 ? `Risk: ${atRiskMembers.map(m => esc(m.member.name)).join(', ')}` : 'Healthy balanced participation'}
+              </div>
+            </div>
+          </div>
+
+          <!-- ICS Comparison & Free-Riding Detection + RACI Distribution -->
+          <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+            <!-- ICS Comparison Bars -->
+            <div class="lg:col-span-7 bg-white rounded-2xl border border-slate-200 p-6 shadow-xs">
+              <div class="flex items-center justify-between mb-4">
+                <div>
+                  <h3 class="text-base font-bold text-slate-900">Individual Contribution Score (ICS) Audit</h3>
+                  <p class="text-xs text-slate-500">Automated "Free-Riding Risk" triggers if ICS &lt; 20% or 0 Done tasks.</p>
+                </div>
+              </div>
+              <div class="space-y-4">
+                ${icsData.map(item => `
+                  <div class="p-3.5 rounded-xl border ${item.isFreeRidingRisk ? 'border-red-300 bg-red-50/40' : 'border-slate-200 bg-slate-50/50'}">
+                    <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+                      <div class="flex items-center gap-2.5">
+                        <div class="w-8 h-8 rounded-full ${item.member.avatarColor} text-white text-xs font-bold flex items-center justify-center">${getInitials(item.member.name)}</div>
+                        <div>
+                          <div class="text-sm font-bold text-slate-900">${esc(item.member.name)} <span class="text-xs font-medium text-slate-500">(${esc(item.member.role)})</span></div>
+                          <div class="text-[11px] text-slate-500">${item.doneCount} Verified Done Tasks · Peer Avg: ${item.reviewCount > 0 ? item.peerAvg5 + '/5' : 'N/A'}</div>
+                        </div>
+                      </div>
+                      <div class="flex items-center gap-2">
+                        ${item.isFreeRidingRisk ? `<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-red-600 text-white text-[10px] font-extrabold uppercase tracking-wider">${Icons.alert} Free-Riding Risk</span>` : `<span class="px-2.5 py-1 rounded-full text-[11px] font-bold border ${item.statusPill.classes}">${item.statusPill.label}</span>`}
+                        <span class="text-base font-extrabold text-slate-900 w-12 text-right">${item.ics}%</span>
+                      </div>
+                    </div>
+                    <div class="w-full h-2.5 rounded-full bg-slate-200 overflow-hidden">
+                      <div class="h-full rounded-full ${item.isFreeRidingRisk ? 'bg-red-500' : (item.ics >= 75 ? 'bg-emerald-500' : 'bg-indigo-600')}" style="width: ${item.ics}%"></div>
+                    </div>
+                  </div>
+                `).join('')}
+              </div>
+            </div>
+
+            <!-- RACI Workload Distribution -->
+            <div class="lg:col-span-5 bg-white rounded-2xl border border-slate-200 p-6 shadow-xs">
+              <h3 class="text-base font-bold text-slate-900 mb-1">RACI Workload Distribution</h3>
+              <p class="text-xs text-slate-500 mb-4">Count of Responsible (R), Accountable (A), Consulted (C), and Informed (I) roles.</p>
+              <div class="space-y-4">
+                ${icsData.map(item => {
+                  const sumRaci = Math.max(item.raci.R + item.raci.A + item.raci.C + item.raci.I, 1);
+                  return `
+                    <div>
+                      <div class="flex items-center justify-between text-xs font-semibold mb-1.5">
+                        <span class="text-slate-800">${esc(item.member.name)} (${esc(item.member.role)})</span>
+                        <span class="text-slate-500 font-mono">R:${item.raci.R} A:${item.raci.A} C:${item.raci.C} I:${item.raci.I}</span>
+                      </div>
+                      <div class="w-full h-4 rounded-lg bg-slate-100 overflow-hidden flex">
+                        <div class="bg-indigo-600 h-full" style="width: ${(item.raci.R / sumRaci) * 100}%" title="Responsible: ${item.raci.R}"></div>
+                        <div class="bg-amber-400 h-full" style="width: ${(item.raci.A / sumRaci) * 100}%" title="Accountable: ${item.raci.A}"></div>
+                        <div class="bg-sky-400 h-full" style="width: ${(item.raci.C / sumRaci) * 100}%" title="Consulted: ${item.raci.C}"></div>
+                        <div class="bg-slate-400 h-full" style="width: ${(item.raci.I / sumRaci) * 100}%" title="Informed: ${item.raci.I}"></div>
+                      </div>
+                    </div>
+                  `;
+                }).join('')}
+              </div>
+              <div class="flex flex-wrap items-center gap-3 mt-5 pt-4 border-t border-slate-100 text-[11px] font-semibold text-slate-600">
+                <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-sm bg-indigo-600"></span> R (Responsible)</span>
+                <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-sm bg-amber-400"></span> A (Accountable)</span>
+                <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-sm bg-sky-400"></span> C (Consulted)</span>
+                <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-sm bg-slate-400"></span> I (Informed)</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Anonymized Peer Feedback Summary for Instructor -->
+          <div class="bg-white rounded-2xl border border-slate-200 p-6 shadow-xs">
+            <h3 class="text-base font-bold text-slate-900 mb-1">Anonymized Peer Feedback Log (Sprint 1)</h3>
+            <p class="text-xs text-slate-500 mb-4">Qualitative comments aggregated per student with reviewer identities stripped for fairness.</p>
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+              ${icsData.map(item => {
+                const received = reviews.filter(r => r.revieweeId === item.member.id);
+                return `
+                  <div class="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
+                    <div class="flex items-center justify-between border-b border-slate-200 pb-2">
+                      <span class="text-sm font-bold text-slate-900">${esc(item.member.name)}</span>
+                      <span class="text-xs font-bold text-indigo-700">${item.reviewCount > 0 ? item.peerAvg5 + ' / 5' : 'N/A'}</span>
+                    </div>
+                    ${received.length === 0 ? `
+                      <p class="text-xs text-slate-400 italic">No peer feedback submitted yet.</p>
+                    ` : received.map(r => `
+                      <div class="p-2.5 rounded-lg bg-white border border-slate-200 text-xs text-slate-700">
+                        <p class="italic">"${esc(r.comment)}"</p>
+                        <div class="text-[10px] text-slate-400 mt-1.5 font-medium">Tech ${r.technical}/5 · Comm ${r.communication}/5 · Rel ${r.reliability}/5 · Anonymous Peer</div>
+                      </div>
+                    `).join('')}
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    // =========================================================================
+    // MAIN RENDER PIPELINE
+    // =========================================================================
+    function render() {
+      const root = document.getElementById('app');
+      const user = getCurrentUser();
+
+      if (!user) {
+        root.innerHTML = renderAuthScreen();
+        const authForm = document.getElementById('auth-form');
+        if (authForm) authForm.addEventListener('submit', handleAuthSubmit);
+        return;
+      }
+
+      const ws = getActiveWorkspace();
+      const icsData = computeWorkspaceICS(ws);
+      const alerts = getWorkspaceAlerts(ws);
+
+      let mainContent = '';
+      if (!ws) {
+        mainContent = `<div class="p-12 text-center text-slate-500">No workspace available. Click Reset Demo Data.</div>`;
+      } else if (state.activeTab === 'board') {
+        mainContent = renderKanbanView(ws, icsData);
+      } else if (state.activeTab === 'peer') {
+        mainContent = renderPeerReviewView(ws, icsData);
+      } else if (state.activeTab === 'analytics') {
+        mainContent = renderAnalyticsView(ws, icsData);
+      } else {
+        mainContent = renderInstructorView(ws, icsData);
+      }
+
+      root.innerHTML = `
+        ${renderHeader(user, ws, alerts)}
+        ${renderReadOnlyBanner()}
+        <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6">
+          ${mainContent}
+        </main>
+        <footer class="border-t border-slate-200 bg-white mt-auto">
+          <div class="max-w-7xl mx-auto px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+            <div><span class="font-bold text-slate-700">TaskPulse</span> · IT Project Management (PjM 101) · Group 11 MVP</div>
+            <div>Sponsor: <span class="font-semibold text-slate-700">Ruslan Zhulduzbayev</span> · Meredith & Mantel RACI & ICS Framework</div>
+          </div>
+        </footer>
+      `;
+
+      // Bind live search input without losing focus
+      const searchInput = document.getElementById('filter-search');
+      if (searchInput) {
+        searchInput.addEventListener('input', (e) => {
+          const pos = e.target.selectionStart;
+          filters.search = e.target.value;
+          render();
+          const newInput = document.getElementById('filter-search');
+          if (newInput) {
+            newInput.focus();
+            newInput.setSelectionRange(pos, pos);
+          }
+        });
+      }
+    }
+
+    // Close popovers on outside click
+    document.addEventListener('click', (e) => {
+      if ((ui.notifOpen || ui.switcherOpen) && !e.target.closest('header')) {
+        ui.notifOpen = false;
+        ui.switcherOpen = false;
+        render();
+      }
+    });
+
+    // Boot Application
+    window.onload = function () {
+      render();
+    };
+  </script>
+</body>
+</html>
