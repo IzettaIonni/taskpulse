@@ -13,6 +13,30 @@ body {
 @keyframes fadeSlideIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
 .animate-fade-in { animation: fadeSlideIn .2s ease-out forwards; }
 :focus-visible { outline: 2px solid #6366F1; outline-offset: 2px; }
+
+/* ---- Validation feedback (!important beats Tailwind utilities injected later by the CDN) ---- */
+.field-invalid {
+  border-color: #DC2626 !important;
+  background-color: #FEF2F2 !important;
+  box-shadow: 0 0 0 3px rgba(220, 38, 38, .18) !important;
+}
+.field-invalid:focus { box-shadow: 0 0 0 3px rgba(220, 38, 38, .35) !important; outline: none; }
+.field-error {
+  display: flex; align-items: flex-start; gap: .35rem;
+  margin-top: .375rem; font-size: .8125rem; line-height: 1.25rem; font-weight: 600; color: #B91C1C;
+}
+.field-error svg { flex-shrink: 0; margin-top: .15rem; }
+.form-error-box {
+  display: flex; align-items: flex-start; gap: .625rem;
+  padding: .75rem .875rem; border-radius: .75rem;
+  background: #FEF2F2; border: 1px solid #FCA5A5; border-left: 4px solid #DC2626;
+  color: #991B1B; font-size: .875rem; line-height: 1.35rem; font-weight: 600;
+}
+.form-error-box.hidden { display: none; }
+.form-error-box svg { flex-shrink: 0; margin-top: .1rem; color: #DC2626; }
+@keyframes shake { 0%, 100% { transform: translateX(0); } 20%, 60% { transform: translateX(-6px); } 40%, 80% { transform: translateX(6px); } }
+.shake { animation: shake .35s ease-in-out; }
+
 @media (prefers-reduced-motion: reduce) {
-  .animate-fade-in, .animate-spin, .animate-pulse { animation: none; }
+  .animate-fade-in, .animate-spin, .animate-pulse, .shake { animation: none; }
 }

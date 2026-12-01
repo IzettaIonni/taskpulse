@@ -154,6 +154,7 @@ const Icons = {
   arrowRight: svg('w-3.5 h-3.5', '<path d="m9 18 6-6-6-6"/>', 2.2),
   info: svg('w-3.5 h-3.5', '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/>'),
   alert: svg('w-4 h-4', '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>'),
+  alertSmall: svg('w-3.5 h-3.5', '<circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>', 2.2),
   check: svg('w-4 h-4', '<polyline points="20 6 9 17 4 12"/>', 2.2),
   close: svg('w-5 h-5', '<line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>'),
   users: svg('w-4 h-4', '<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>'),
@@ -176,8 +177,11 @@ function showToast(message, type = 'info') {
   };
   const el = document.createElement('div');
   el.setAttribute('role', type === 'error' ? 'alert' : 'status');
-  el.className = `pointer-events-auto flex items-center gap-2.5 px-4 py-3 rounded-xl shadow-lg border text-sm font-medium animate-fade-in ${colors[type] || colors.info}`;
-  el.innerHTML = `<span class="flex-1">${esc(message)}</span>`;
+  const isProblem = type === 'error' || type === 'warning';
+  el.className = `pointer-events-auto flex items-start gap-2.5 px-4 py-3 rounded-xl shadow-lg border text-sm font-medium animate-fade-in ${isProblem ? 'shake' : ''} ${colors[type] || colors.info}`;
+  el.innerHTML = isProblem
+    ? `<span class="mt-0.5 shrink-0">${Icons.alert}</span><span class="flex-1"><span class="block font-bold">${type === 'error' ? 'Action failed' : 'Heads up'}</span>${esc(message)}</span>`
+    : `<span class="flex-1">${esc(message)}</span>`;
   container.appendChild(el);
   setTimeout(() => {
     el.style.opacity = '0';
@@ -207,7 +211,11 @@ async function withButton(btn, fn) {
   }
 }
 
-function handleError(e, { formBoxId } = {}) {
+/**
+ * Shows an API error: inside a form (highlighted fields + error box) or as a toast.
+ * Session expiry always returns the user to the sign-in screen.
+ */
+function handleError(e, { form } = {}) {
   // Expected business errors (4xx) are shown to the user; only unexpected ones go to the console.
   if (!(e instanceof ApiError) || e.status === 0 || e.status >= 500) console.error(e);
   if (e && e.code === 'UNAUTHORIZED') {
@@ -216,15 +224,132 @@ function handleError(e, { formBoxId } = {}) {
     render();
     return;
   }
-  const message = (e && e.message) || 'Something went wrong.';
-  const box = formBoxId && document.getElementById(formBoxId);
-  if (box) {
-    box.textContent = message;
-    box.classList.remove('hidden');
-  } else {
-    showToast(message, 'error');
-  }
+  const message = (e && e.message) || 'Something went wrong. Please try again.';
+  // e.g. wrong email/password: both fields are one problem, so fixing either clears both.
+  const linked = !!(e && ERROR_CODE_FIELDS[e.code] && Object.keys(ERROR_CODE_FIELDS[e.code]).length > 1);
+  if (form && form.isConnected) showFormErrors(form, message, apiErrorToFields(e), { linked });
+  else showToast(message, 'error');
 }
+
+// =========================================================================
+// FORM VALIDATION FEEDBACK
+// Invalid fields get a red outline + an inline message under them; the form's
+// error box summarises the problem. Editing a field clears its error.
+// =========================================================================
+
+// Error codes without per-field details → which fields to highlight ('' = highlight, no inline text).
+const ERROR_CODE_FIELDS = {
+  INVALID_CREDENTIALS: { email: '', password: '' },
+  EMAIL_TAKEN: { email: 'This email is already registered. Sign in instead.' },
+  INVITE_NOT_FOUND: { inviteCode: 'No workspace uses this code. Check it with your team.' },
+  WORKSPACE_FULL: { inviteCode: 'This team already has 6 members.' }
+};
+// API detail keys that map to a differently named form control.
+const DETAIL_FIELD_ALIASES = { raci: 'raciR' };
+
+function apiErrorToFields(e) {
+  if (!e) return {};
+  if (ERROR_CODE_FIELDS[e.code]) return { ...ERROR_CODE_FIELDS[e.code] };
+  const fields = {};
+  Object.entries(e.details || {}).forEach(([key, msg]) => {
+    if (key === '_') return;
+    fields[DETAIL_FIELD_ALIASES[key] || key] = msg;
+  });
+  return fields;
+}
+
+function formControl(form, name) {
+  const el = form.elements.namedItem(name);
+  if (!el) return null;
+  return el instanceof RadioNodeList ? el[0] : el;
+}
+
+function errorBox() {
+  return '<div data-form-error role="alert" class="hidden form-error-box"></div>';
+}
+
+function clearFieldError(input) {
+  if (!input || !input.classList || !input.classList.contains('field-invalid')) return;
+  input.classList.remove('field-invalid');
+  input.removeAttribute('aria-invalid');
+  input.removeAttribute('data-error-linked');
+  const msg = input.nextElementSibling;
+  if (msg && msg.classList.contains('field-error')) msg.remove();
+  input.removeAttribute('aria-describedby');
+}
+
+function clearFormErrors(form) {
+  form.querySelectorAll('.field-invalid').forEach(clearFieldError);
+  const box = form.querySelector('[data-form-error]');
+  if (box) { box.classList.add('hidden'); box.innerHTML = ''; }
+}
+
+/** Clears a field's error as soon as the user edits it; hides the box when nothing is left. */
+function bindLiveValidation(form) {
+  const onEdit = (e) => {
+    if (!e.target.classList || !e.target.classList.contains('field-invalid')) return;
+    if (e.target.hasAttribute('data-error-linked')) form.querySelectorAll('[data-error-linked]').forEach(clearFieldError);
+    else clearFieldError(e.target);
+    if (!form.querySelector('.field-invalid')) {
+      const box = form.querySelector('[data-form-error]');
+      if (box) box.classList.add('hidden');
+    }
+  };
+  form.addEventListener('input', onEdit);
+  form.addEventListener('change', onEdit);
+}
+
+/**
+ * @param {HTMLFormElement} form
+ * @param {string} message  summary shown in the error box
+ * @param {Object<string,string>} fields  control name → inline message ('' = highlight only)
+ * @param {{linked?: boolean}} options  linked: editing any highlighted field clears all of them
+ */
+function showFormErrors(form, message, fields = {}, { linked = false } = {}) {
+  clearFormErrors(form);
+  let firstInvalid = null;
+  Object.entries(fields).forEach(([name, text]) => {
+    const input = formControl(form, name);
+    if (!input) return;
+    input.classList.add('field-invalid');
+    input.setAttribute('aria-invalid', 'true');
+    if (linked) input.setAttribute('data-error-linked', '');
+    if (text) {
+      const p = document.createElement('p');
+      p.className = 'field-error';
+      p.id = `${input.id || name}-error`;
+      p.innerHTML = `${Icons.alertSmall}<span>${esc(text)}</span>`;
+      input.insertAdjacentElement('afterend', p);
+      input.setAttribute('aria-describedby', p.id);
+    }
+    if (!firstInvalid) firstInvalid = input;
+  });
+
+  const box = form.querySelector('[data-form-error]');
+  if (box) {
+    box.innerHTML = `${Icons.alert}<span>${esc(message)}</span>`;
+    box.classList.remove('hidden', 'shake');
+    void box.offsetWidth; // restart the shake animation on repeated errors
+    box.classList.add('shake');
+  }
+  if (firstInvalid) firstInvalid.focus();
+  else if (box) box.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+}
+
+/** Runs client-side rules; shows errors and returns false if any rule fails. */
+function validateForm(form, rules) {
+  const fields = {};
+  rules.forEach(([name, isValid, message]) => {
+    if (fields[name] === undefined && !isValid) fields[name] = message;
+  });
+  const count = Object.keys(fields).length;
+  if (count === 0) { clearFormErrors(form); return true; }
+  showFormErrors(form, count === 1 ? Object.values(fields)[0] : `Please fix the ${count} highlighted fields.`, fields);
+  return false;
+}
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const lenBetween = (v, min, max) => v.trim().length >= min && v.trim().length <= max;
 
 // =========================================================================
 // DERIVED DATA
@@ -387,25 +512,36 @@ function replaceTask(task) {
 async function handleAuthSubmit(e) {
   e.preventDefault();
   const f = e.target;
-  const btn = f.querySelector('button[type="submit"]');
-  const errBox = document.getElementById('auth-error');
-  errBox.classList.add('hidden');
-  await withButton(btn, async () => {
+  const isLogin = ui.authMode === 'login';
+  const val = (name) => (formControl(f, name) ? formControl(f, name).value : '');
+  const email = val('email').trim();
+  const password = val('password');
+
+  const rules = [];
+  if (!isLogin) rules.push(['fullName', lenBetween(val('fullName'), 2, 80), 'Enter your full name (2–80 characters).']);
+  rules.push(['email', email.length > 0, 'Enter your email.']);
+  rules.push(['email', EMAIL_RE.test(email), 'This doesn’t look like an email address (name@university.kz).']);
+  rules.push(['password', password.length > 0, 'Enter your password.']);
+  if (!isLogin) rules.push(['password', password.length >= 8, `Password is too short: ${password.length}/8 characters.`]);
+  if (!validateForm(f, rules)) return;
+
+  await withButton(f.querySelector('button[type="submit"]'), async () => {
     try {
-      const session = ui.authMode === 'login'
-        ? await track(api.login({ email: f.email.value.trim(), password: f.password.value }))
-        : await track(api.register({
-          fullName: f.fullName.value.trim(),
-          email: f.email.value.trim(),
-          password: f.password.value,
-          accountRole: f.accountRole.value
-        }));
+      const session = isLogin
+        ? await track(api.login({ email, password }))
+        : await track(api.register({ fullName: val('fullName').trim(), email, password, accountRole: val('accountRole') }));
       store.user = session.user;
       ui.tab = session.user.accountRole === 'instructor' ? 'instructor' : 'board';
       showToast(`Welcome, ${session.user.fullName}!`, 'success');
       await loadWorkspaces(ui.wsId);
     } catch (err) {
-      handleError(err, { formBoxId: 'auth-error' });
+      handleError(err, { form: f });
+      if (err && err.code === 'INVALID_CREDENTIALS') {
+        // Common practice: keep the email, clear the password and put the cursor there.
+        const pass = formControl(f, 'password');
+        pass.value = '';
+        pass.focus();
+      }
     }
   });
   if (store.user) render(); // on failure keep the form and its error message on screen
@@ -459,7 +595,7 @@ function openProfileModal() {
               </select>
             </div>` : ''}
         </div>
-        <div id="profile-error" class="hidden ${errorBoxCls}"></div>
+        ${errorBox()}
         ${modalFooter('Save Profile')}
       </form>
     </div>
@@ -467,11 +603,13 @@ function openProfileModal() {
   document.getElementById('profile-form').addEventListener('submit', async (e) => {
     e.preventDefault();
     const f = e.target;
+    const fullName = formControl(f, 'fullName').value.trim();
+    if (!validateForm(f, [['fullName', lenBetween(fullName, 2, 80), 'Enter your full name (2–80 characters).']])) return;
     await withButton(f.querySelector('button[type="submit"]'), async () => {
       try {
         const jobs = [];
-        if (f.fullName.value.trim() !== u.fullName) jobs.push(api.updateMe({ fullName: f.fullName.value.trim() }));
-        if (canEditRole && f.projectRole.value !== ws.myMembership.projectRole) jobs.push(api.updateMyMembership(ws.id, { projectRole: f.projectRole.value }));
+        if (fullName !== u.fullName) jobs.push(api.updateMe({ fullName }));
+        if (canEditRole && formControl(f, 'projectRole').value !== ws.myMembership.projectRole) jobs.push(api.updateMyMembership(ws.id, { projectRole: formControl(f, 'projectRole').value }));
         if (jobs.length === 0) { closeModal(); return; }
         await track(Promise.all(jobs));
         store.user = await track(api.getMe());
@@ -479,7 +617,7 @@ function openProfileModal() {
         showToast('Profile updated', 'success');
         if (ws) await loadWorkspace(ws.id);
       } catch (err) {
-        handleError(err, { formBoxId: 'profile-error' });
+        handleError(err, { form: f });
       }
     });
   });
@@ -516,7 +654,7 @@ function openCreateWorkspaceModal() {
             </select>
           </div>
         </div>
-        <div id="create-ws-error" class="hidden ${errorBoxCls}"></div>
+        ${errorBox()}
         ${modalFooter('Create Workspace')}
       </form>
     </div>
@@ -524,15 +662,21 @@ function openCreateWorkspaceModal() {
   document.getElementById('create-ws-form').addEventListener('submit', async (e) => {
     e.preventDefault();
     const f = e.target;
+    const name = formControl(f, 'name').value.trim();
+    const courseCode = formControl(f, 'courseCode').value.trim();
+    if (!validateForm(f, [
+      ['name', lenBetween(name, 2, 80), 'Give the workspace a name (2–80 characters).'],
+      ['courseCode', lenBetween(courseCode, 1, 20), 'Enter the course code (up to 20 characters).']
+    ])) return;
     await withButton(f.querySelector('button[type="submit"]'), async () => {
       try {
-        const ws = await track(api.createWorkspace({ name: f.name.value.trim(), courseCode: f.courseCode.value.trim(), projectRole: f.projectRole.value }));
+        const ws = await track(api.createWorkspace({ name, courseCode, projectRole: formControl(f, 'projectRole').value }));
         closeModal();
         ui.tab = 'board';
         showToast(`Workspace created. Invite code: ${ws.inviteCode}`, 'success');
         await loadWorkspaces(ws.id);
       } catch (err) {
-        handleError(err, { formBoxId: 'create-ws-error' });
+        handleError(err, { form: f });
       }
     });
   });
@@ -546,7 +690,7 @@ function openJoinWorkspaceModal() {
       <form id="join-ws-form" class="space-y-4">
         <div>
           <label class="block text-xs font-semibold text-slate-700 mb-1" for="jw-code">Invite code *</label>
-          <input id="jw-code" name="code" required placeholder="TP-XXXX" autocomplete="off" class="${inputCls} font-mono uppercase tracking-widest" />
+          <input id="jw-code" name="inviteCode" required placeholder="TP-XXXX" autocomplete="off" class="${inputCls} font-mono uppercase tracking-widest" />
         </div>
         ${isStudent ? `
           <div>
@@ -555,7 +699,7 @@ function openJoinWorkspaceModal() {
               ${PROJECT_ROLES.map(r => `<option value="${r.id}">${esc(r.label)}</option>`).join('')}
             </select>
           </div>` : ''}
-        <div id="join-ws-error" class="hidden ${errorBoxCls}"></div>
+        ${errorBox()}
         ${modalFooter('Join')}
       </form>
     </div>
@@ -563,16 +707,21 @@ function openJoinWorkspaceModal() {
   document.getElementById('join-ws-form').addEventListener('submit', async (e) => {
     e.preventDefault();
     const f = e.target;
+    const code = formControl(f, 'inviteCode').value.trim();
+    if (!validateForm(f, [
+      ['inviteCode', code.length > 0, 'Enter the invite code from your team.'],
+      ['inviteCode', /^TP-[A-Z0-9]{4}$/i.test(code), `“${code}” is not a valid code. It looks like TP-7KQ2.`]
+    ])) return;
     await withButton(f.querySelector('button[type="submit"]'), async () => {
       try {
-        const input = { inviteCode: f.code.value.trim() };
-        if (isStudent) input.projectRole = f.projectRole.value;
+        const input = { inviteCode: code };
+        if (isStudent) input.projectRole = formControl(f, 'projectRole').value;
         const ws = await track(api.joinWorkspace(input));
         closeModal();
         showToast(`Joined “${ws.name}”`, 'success');
         await loadWorkspaces(ws.id);
       } catch (err) {
-        handleError(err, { formBoxId: 'join-ws-error' });
+        handleError(err, { form: f });
       }
     });
   });
@@ -633,7 +782,7 @@ function openRosterModal() {
             </div>
           </div>
           <p class="text-[11px] text-slate-500">Peer reviews are collected per sprint. Change the sprint label (e.g., “Sprint 2”) to open a new review round.</p>
-          <div id="ws-settings-error" class="hidden ${errorBoxCls}"></div>
+          ${errorBox()}
           ${modalFooter('Save Settings')}
         </form>
       `}
@@ -644,9 +793,15 @@ function openRosterModal() {
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     const f = e.target;
+    const name = formControl(f, 'name').value.trim();
+    const sprint = formControl(f, 'currentSprint').value.trim();
+    if (!validateForm(f, [
+      ['name', lenBetween(name, 2, 80), 'Workspace name must be 2–80 characters.'],
+      ['currentSprint', lenBetween(sprint, 1, 40), 'Enter the sprint label, e.g. “Sprint 2”.']
+    ])) return;
     const patch = {};
-    if (f.name.value.trim() !== ws.name) patch.name = f.name.value.trim();
-    if (f.currentSprint.value.trim() !== ws.currentSprint) patch.currentSprint = f.currentSprint.value.trim();
+    if (name !== ws.name) patch.name = name;
+    if (sprint !== ws.currentSprint) patch.currentSprint = sprint;
     if (Object.keys(patch).length === 0) { closeModal(); return; }
     await withButton(f.querySelector('button[type="submit"]'), async () => {
       try {
@@ -656,7 +811,7 @@ function openRosterModal() {
         ui.peerDrafts = {};
         await loadWorkspace(ws.id);
       } catch (err) {
-        handleError(err, { formBoxId: 'ws-settings-error' });
+        handleError(err, { form: f });
       }
     });
   });
@@ -774,7 +929,7 @@ function openTaskModal(taskId = null, defaultStatus = 'todo') {
         </fieldset>
 
         ${existing ? `<p class="text-[11px] text-slate-400">Created ${esc(new Date(existing.createdAt).toLocaleString())} · Updated ${esc(new Date(existing.updatedAt).toLocaleString())}${existing.completedAt ? ` · Completed ${esc(new Date(existing.completedAt).toLocaleString())}` : ''}</p>` : ''}
-        <div id="task-error" class="hidden ${errorBoxCls}"></div>
+        ${errorBox()}
 
         <div class="flex items-center justify-between pt-2 border-t border-slate-200">
           ${existing && !readOnly ? `<button type="button" id="btn-delete-task" class="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-red-600 hover:bg-red-50 rounded-xl transition">${Icons.trash} Delete</button>` : '<div></div>'}
@@ -805,7 +960,7 @@ function openTaskModal(taskId = null, defaultStatus = 'todo') {
           showToast('Task deleted', 'info');
           render();
         } catch (err) {
-          handleError(err, { formBoxId: 'task-error' });
+          handleError(err, { form: document.getElementById('task-modal-form') });
         }
       });
     });
@@ -816,25 +971,27 @@ function openTaskModal(taskId = null, defaultStatus = 'todo') {
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     const f = e.target;
-    const errBox = document.getElementById('task-error');
-    errBox.classList.add('hidden');
+    const field = (name) => formControl(f, name);
     const input = {
-      title: f.title.value.trim(),
-      description: f.description.value.trim(),
-      status: f.status.value,
-      priority: f.priority.value,
-      dueDate: f.dueDate.value,
+      title: field('title').value.trim(),
+      description: field('description').value.trim(),
+      status: field('status').value,
+      priority: field('priority').value,
+      dueDate: field('dueDate').value,
       raci: {
-        responsibleId: f.raciR.value,
-        accountableId: f.raciA.value,
+        responsibleId: field('raciR').value,
+        accountableId: field('raciA').value,
         consultedIds: Array.from(f.querySelectorAll('input[name="raciC"]:checked')).map(cb => cb.value),
         informedIds: Array.from(f.querySelectorAll('input[name="raciI"]:checked')).map(cb => cb.value)
       }
     };
-    // Quick client-side checks for instant feedback; the server re-validates everything.
-    if (!input.title) { errBox.textContent = 'Title is required.'; errBox.classList.remove('hidden'); f.title.focus(); return; }
-    if (!input.dueDate) { errBox.textContent = 'Due date is required.'; errBox.classList.remove('hidden'); f.dueDate.focus(); return; }
-    if (!input.raci.responsibleId || !input.raci.accountableId) { errBox.textContent = 'Choose a Responsible (R) and an Accountable (A) person.'; errBox.classList.remove('hidden'); return; }
+    // Instant client-side feedback; the server re-validates everything.
+    if (!validateForm(f, [
+      ['title', input.title.length > 0, 'Give the task a title.'],
+      ['dueDate', input.dueDate.length > 0, 'Pick a due date — every task needs one.'],
+      ['raciR', !!input.raci.responsibleId, 'Choose who does the work (Responsible).'],
+      ['raciA', !!input.raci.accountableId, 'Choose who approves the result (Accountable).']
+    ])) return;
 
     await withButton(f.querySelector('button[type="submit"]'), async () => {
       try {
@@ -846,7 +1003,7 @@ function openTaskModal(taskId = null, defaultStatus = 'todo') {
         showToast(existing ? 'Task updated' : 'Task created', 'success');
         render();
       } catch (err) {
-        handleError(err, { formBoxId: 'task-error' });
+        handleError(err, { form: f });
       }
     });
   });
@@ -900,7 +1057,6 @@ async function submitPeerReview(revieweeId, btn) {
 // =========================================================================
 const inputCls = 'w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none';
 const selectCls = 'w-full px-3 py-2.5 text-sm border border-slate-300 rounded-xl bg-white focus:ring-2 focus:ring-indigo-500 outline-none';
-const errorBoxCls = 'p-3 rounded-xl bg-red-50 border border-red-200 text-xs font-semibold text-red-700';
 const primaryBtnCls = 'px-5 py-2 text-sm font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl shadow-sm';
 
 function modalHeader(title, subtitle) {
@@ -930,6 +1086,8 @@ function openModal(innerHtml) {
       </div>
     </div>`;
   document.getElementById('modal-backdrop').addEventListener('click', closeModal);
+  // Our own, consistent validation UI replaces the browser's native tooltips.
+  root.querySelectorAll('form').forEach(form => { form.noValidate = true; bindLiveValidation(form); });
   const first = root.querySelector('input:not([type=hidden]):not([disabled]), select:not([disabled]), textarea:not([disabled])');
   if (first) first.focus();
 }
@@ -990,7 +1148,7 @@ function renderAuthScreen() {
               <button type="button" onclick="ui.authMode='register'; render();" class="px-3 py-1.5 rounded-lg ${!isLogin ? 'bg-white text-indigo-700 shadow-sm' : 'text-slate-500'}">Register</button>
             </div>
           </div>
-          <form id="auth-form" class="space-y-4">
+          <form id="auth-form" class="space-y-4" novalidate>
             ${!isLogin ? `
               <div>
                 <label class="block text-xs font-semibold text-slate-700 mb-1" for="au-name">Full name</label>
@@ -1013,7 +1171,7 @@ function renderAuthScreen() {
                   <option value="instructor">Instructor / TA (read-only)</option>
                 </select>
               </div>` : ''}
-            <div id="auth-error" class="hidden ${errorBoxCls}"></div>
+            ${errorBox()}
             <button type="submit" class="w-full py-2.5 px-4 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-sm rounded-xl shadow-sm">${isLogin ? 'Sign In' : 'Create Account'}</button>
           </form>
           ${demo.length ? `
@@ -1563,7 +1721,9 @@ function render() {
   }
   if (!store.user) {
     root.innerHTML = renderAuthScreen();
-    document.getElementById('auth-form').addEventListener('submit', handleAuthSubmit);
+    const authForm = document.getElementById('auth-form');
+    authForm.addEventListener('submit', handleAuthSubmit);
+    bindLiveValidation(authForm);
     return;
   }
 
