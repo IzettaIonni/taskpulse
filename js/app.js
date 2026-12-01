@@ -44,10 +44,11 @@ let store = {
   workspace: null,       // Workspace (active)
   members: [],           // Member[] (incl. observers)
   tasks: [],             // Task[]
-  myReviews: [],         // PeerReview[] for current sprint
-  reviewSummary: null,   // PeerReviewSummary
+  myReviews: [],         // PeerReview[] for the viewed sprint
+  reviewSummary: null,   // PeerReviewSummary for the viewed sprint
   loadingWs: false,
-  wsError: null
+  wsError: null,
+  teams: null            // instructor "All teams" overview: { loading, rows, error }
 };
 
 let ui = loadUiPrefs();
@@ -56,7 +57,8 @@ let filters = emptyFilters();
 function emptyFilters() { return { search: '', memberId: 'all', raciRole: 'all', overdueOnly: false }; }
 
 function loadUiPrefs() {
-  const base = { tab: 'board', wsId: null, authMode: 'login', notifOpen: false, menuOpen: false, draggedTaskId: null, peerDrafts: {}, pending: 0 };
+  // reviewSprint: sprint shown in Peer Review / Instructor View; null = current sprint.
+  const base = { tab: 'board', wsId: null, authMode: 'login', notifOpen: false, menuOpen: false, draggedTaskId: null, peerDrafts: {}, pending: 0, reviewSprint: null };
   try {
     const saved = JSON.parse(localStorage.getItem(UI_PREFS_KEY) || '{}');
     if (saved.tab) base.tab = saved.tab;
@@ -362,22 +364,38 @@ function memberById(id) { return store.members.find(m => m.userId === id) || nul
 function memberName(id) { const m = memberById(id); return m ? m.fullName : 'Unknown'; }
 function roleLabel(m) { return m.memberRole === 'observer' ? 'Instructor' : (m.projectRole || 'Member'); }
 
+/**
+ * Deadline alerts (Should: Automated Reminders): open tasks that are overdue or due within 24h.
+ * `mine` = the current user is Responsible — reminders target the R person (Idea List #5).
+ */
 function getAlerts() {
   return store.tasks
     .filter(t => t.status !== 'done')
-    .map(t => ({ task: t, ds: getDueStatus(t.dueDate, t.status) }))
+    .map(t => ({ task: t, ds: getDueStatus(t.dueDate, t.status), mine: !!store.user && t.raci.responsibleId === store.user.id }))
     .filter(x => x.ds.type === 'overdue' || x.ds.type === 'soon')
-    .sort((a, b) => (a.ds.type === 'overdue' ? -1 : 0) - (b.ds.type === 'overdue' ? -1 : 0));
+    .sort((a, b) => (a.ds.type === 'overdue' ? -1 : 0) - (b.ds.type === 'overdue' ? -1 : 0) || a.task.dueDate.localeCompare(b.task.dueDate));
 }
 
-/** Per-member progress metrics (no ICS). ICS fields are added only when features.ics is on. */
+/** Sprint currently shown in review-related views. */
+function viewedSprint() {
+  return ui.reviewSprint || (store.workspace && store.workspace.currentSprint) || '';
+}
+function isViewingClosedSprint() {
+  return !!(store.workspace && ui.reviewSprint && ui.reviewSprint !== store.workspace.currentSprint);
+}
+
+/** Per-member progress metrics for the active workspace. */
 function computeMemberStats() {
-  const members = seatMembers();
-  const summary = (store.reviewSummary && store.reviewSummary.members) || [];
+  return memberStatsFor(seatMembers(), store.tasks, store.reviewSummary);
+}
+
+/** Per-member progress metrics (no ICS) for any team. ICS fields are added only when features.ics is on. */
+function memberStatsFor(members, tasks, reviewSummary) {
+  const summary = (reviewSummary && reviewSummary.members) || [];
   const stats = members.map(m => {
     const raci = { R: 0, A: 0, C: 0, I: 0 };
     let doneAsR = 0, openAsR = 0, overdueAsR = 0;
-    store.tasks.forEach(t => {
+    tasks.forEach(t => {
       if (t.raci.responsibleId === m.userId) {
         raci.R++;
         if (t.status === 'done') doneAsR++;
@@ -390,21 +408,52 @@ function computeMemberStats() {
       if (t.raci.consultedIds.includes(m.userId)) raci.C++;
       if (t.raci.informedIds.includes(m.userId)) raci.I++;
     });
-    const peer = summary.find(s => s.userId === m.userId) || { reviewCount: 0, average: null };
-    return { member: m, raci, doneAsR, openAsR, overdueAsR, peerAvg: peer.average, reviewCount: peer.reviewCount };
+    const peer = summary.find(s => s.userId === m.userId) || { reviewCount: 0, givenCount: 0, average: null };
+    return {
+      member: m, raci, doneAsR, openAsR, overdueAsR,
+      peerAvg: peer.average, reviewCount: peer.reviewCount,
+      givenCount: peer.givenCount || 0, expectedGiven: Math.max(members.length - 1, 0)
+    };
   });
-  if (CFG.features.ics) addIcs(stats);
+  if (CFG.features.ics) addIcs(stats, tasks);
   return stats;
+}
+
+/**
+ * Team health for the instructor overview ("spot failing teams before deadlines", Idea List #3).
+ * Needs attention: any overdue task. Watch: someone has no completed task, or peer reviews are missing.
+ */
+function computeTeamHealth(ws, members, tasks, reviewSummary) {
+  const seats = members.filter(m => m.memberRole !== 'observer');
+  const stats = memberStatsFor(seats, tasks, reviewSummary);
+  const total = tasks.length;
+  const done = tasks.filter(t => t.status === 'done').length;
+  const overdue = tasks.filter(t => getDueStatus(t.dueDate, t.status).type === 'overdue').length;
+  const dueSoon = tasks.filter(t => getDueStatus(t.dueDate, t.status).type === 'soon').length;
+  const idle = stats.filter(s => s.doneAsR === 0).map(s => s.member.fullName);
+  const reviewsGiven = stats.reduce((a, s) => a + s.givenCount, 0);
+  const reviewsExpected = seats.length * Math.max(seats.length - 1, 0);
+
+  const reasons = [];
+  if (overdue) reasons.push(`${overdue} overdue task${overdue > 1 ? 's' : ''}`);
+  if (idle.length) reasons.push(`${idle.length} without completed tasks`);
+  if (reviewsExpected && reviewsGiven < reviewsExpected) reasons.push(`peer reviews ${reviewsGiven}/${reviewsExpected}`);
+  const status = overdue ? 'attention' : (reasons.length ? 'watch' : 'ok');
+
+  return {
+    ws, seats: seats.length, total, done, overdue, dueSoon, idle, reviewsGiven, reviewsExpected,
+    pct: total ? Math.round((done / total) * 100) : 0, status, reasons
+  };
 }
 
 /**
  * EXTENSION POINT (Out of Scope per Charter): Individual Contribution Score.
  * ICS = 60% task score (done tasks: R = 1.0, A = 0.5, relative to the top member) + 40% peer average (1–5 → 0–100).
  */
-function addIcs(stats) {
+function addIcs(stats, tasks) {
   const points = {};
   stats.forEach(s => { points[s.member.userId] = 0; });
-  store.tasks.filter(t => t.status === 'done').forEach(t => {
+  tasks.filter(t => t.status === 'done').forEach(t => {
     if (points[t.raci.responsibleId] !== undefined) points[t.raci.responsibleId] += 1;
     if (points[t.raci.accountableId] !== undefined) points[t.raci.accountableId] += 0.5;
   });
@@ -428,7 +477,9 @@ function clearSession() {
   store.tasks = [];
   store.myReviews = [];
   store.reviewSummary = null;
+  store.teams = null;
   ui.peerDrafts = {};
+  ui.reviewSprint = null;
 }
 
 async function boot() {
@@ -466,22 +517,25 @@ async function loadWorkspaces(preferId) {
 }
 
 async function loadWorkspace(wsId) {
+  if (wsId !== store.wsId) ui.reviewSprint = null; // a new team starts on its current sprint
   store.wsId = wsId;
   store.loadingWs = true;
   store.wsError = null;
   render();
   try {
+    const sprint = ui.reviewSprint || undefined;
     const [workspace, members, tasks, myReviews, reviewSummary] = await track(Promise.all([
       api.getWorkspace(wsId),
       api.listMembers(wsId),
       api.listTasks(wsId),
-      api.listMyPeerReviews(wsId),
-      api.getPeerReviewSummary(wsId)
+      api.listMyPeerReviews(wsId, sprint),
+      api.getPeerReviewSummary(wsId, sprint)
     ]));
     Object.assign(store, { workspace, members, tasks, myReviews, reviewSummary });
     const idx = store.workspaces.findIndex(w => w.id === wsId);
     if (idx !== -1) store.workspaces[idx] = workspace;
     if (ui.tab === 'analytics' && !CFG.features.ics) ui.tab = 'board';
+    if (ui.tab === 'teams' && store.user.accountRole !== 'instructor') ui.tab = 'board';
     saveUiPrefs();
   } catch (e) {
     store.wsError = e;
@@ -490,20 +544,121 @@ async function loadWorkspace(wsId) {
     store.loadingWs = false;
     render();
   }
+  if (ui.tab === 'teams' && !store.teams) loadTeamsOverview();
+  checkDesktopReminders();
 }
 
+/** Reloads reviews for the viewed sprint (ui.reviewSprint, or current when null). */
 async function refreshReviews() {
+  const sprint = ui.reviewSprint || undefined;
   const [myReviews, reviewSummary] = await track(Promise.all([
-    api.listMyPeerReviews(store.wsId),
-    api.getPeerReviewSummary(store.wsId)
+    api.listMyPeerReviews(store.wsId, sprint),
+    api.getPeerReviewSummary(store.wsId, sprint)
   ]));
   store.myReviews = myReviews;
   store.reviewSummary = reviewSummary;
 }
 
+async function selectReviewSprint(sprint) {
+  ui.reviewSprint = sprint === store.workspace.currentSprint ? null : sprint;
+  try { await refreshReviews(); } catch (e) { handleError(e); }
+  render();
+}
+
+function selectTab(tab) {
+  ui.tab = tab;
+  saveUiPrefs();
+  render();
+  if (tab === 'teams' && !store.teams) loadTeamsOverview();
+}
+
+let teamsLoadSeq = 0;
+
+/**
+ * Instructor overview: health of every team the instructor observes. Uses existing endpoints only.
+ * Always re-reads the workspace list from the API (the cached list may be stale right after a join),
+ * and only the most recent call is allowed to write its result.
+ */
+async function loadTeamsOverview() {
+  const seq = ++teamsLoadSeq;
+  store.teams = { loading: true, rows: (store.teams && store.teams.rows) || [], error: null };
+  render();
+  try {
+    const workspaces = await track(api.listWorkspaces());
+    const observed = workspaces.filter(w => w.myMembership.memberRole === 'observer');
+    const rows = await track(Promise.all(observed.map(async ws => {
+      const [members, tasks, summary] = await Promise.all([api.listMembers(ws.id), api.listTasks(ws.id), api.getPeerReviewSummary(ws.id)]);
+      return computeTeamHealth(ws, members, tasks, summary);
+    })));
+    if (seq !== teamsLoadSeq) return; // superseded by a newer load
+    const rank = { attention: 0, watch: 1, ok: 2 };
+    rows.sort((a, b) => rank[a.status] - rank[b.status] || b.overdue - a.overdue || a.pct - b.pct);
+    store.teams = { loading: false, rows, error: null, loadedAt: new Date() };
+  } catch (e) {
+    if (seq !== teamsLoadSeq) return;
+    store.teams = { loading: false, rows: [], error: e };
+    handleError(e);
+  }
+  render();
+}
+
+function openTeam(wsId) {
+  ui.tab = 'instructor';
+  saveUiPrefs();
+  setActiveWorkspace(wsId);
+}
+
+// =========================================================================
+// DESKTOP REMINDERS (Should: Automated Reminders, frontend part)
+// While TaskPulse is open, the browser shows a system notification once per task per day
+// for tasks where the user is Responsible and that are overdue or due within 24h.
+// Email reminders are the backend's job (contract §3, item 10).
+// =========================================================================
+const REMINDER_LOG_KEY = 'taskpulse.reminded';
+const REMINDER_INTERVAL_MS = 15 * 60 * 1000;
+
+function desktopReminderState() {
+  if (!('Notification' in window)) return 'unsupported';
+  return Notification.permission; // 'default' | 'granted' | 'denied'
+}
+
+async function enableDesktopReminders() {
+  if (desktopReminderState() === 'unsupported') { showToast('This browser does not support notifications.', 'warning'); return; }
+  let permission = Notification.permission;
+  try { permission = await Notification.requestPermission(); } catch (e) { /* old Safari: callback API */ }
+  render();
+  if (permission === 'granted') {
+    showToast('Desktop reminders are on for tasks where you are Responsible.', 'success');
+    checkDesktopReminders();
+  } else {
+    showToast('Notifications are blocked. Allow them for this site in your browser settings.', 'warning');
+  }
+}
+
+function checkDesktopReminders() {
+  if (desktopReminderState() !== 'granted' || !store.workspace || isReadOnly()) return;
+  const today = toDateStr(new Date());
+  let log = {};
+  try { log = JSON.parse(localStorage.getItem(REMINDER_LOG_KEY) || '{}'); } catch (e) { log = {}; }
+  Object.keys(log).forEach(k => { if (!k.includes(`:${today}:`)) delete log[k]; }); // keep only today's entries
+  getAlerts().filter(a => a.mine).forEach(a => {
+    const key = `${a.task.id}:${today}:${a.ds.type}`;
+    if (log[key]) return;
+    try {
+      const n = new Notification(`TaskPulse · ${a.ds.label}`, { body: `${a.task.title}\n${store.workspace.name}`, tag: `taskpulse-${a.task.id}` });
+      const taskId = a.task.id;
+      n.onclick = () => { window.focus(); openTaskModal(taskId); n.close(); };
+      log[key] = 1;
+    } catch (e) { /* notifications can fail in some contexts; the in-app bell still works */ }
+  });
+  try { localStorage.setItem(REMINDER_LOG_KEY, JSON.stringify(log)); } catch (e) { /* ignore */ }
+}
+setInterval(checkDesktopReminders, REMINDER_INTERVAL_MS);
+
 function replaceTask(task) {
   const idx = store.tasks.findIndex(t => t.id === task.id);
   if (idx === -1) store.tasks.push(task); else store.tasks[idx] = task;
+  checkDesktopReminders(); // a new due date or assignee may need a reminder
 }
 
 // =========================================================================
@@ -531,7 +686,7 @@ async function handleAuthSubmit(e) {
         ? await track(api.login({ email, password }))
         : await track(api.register({ fullName: val('fullName').trim(), email, password, accountRole: val('accountRole') }));
       store.user = session.user;
-      ui.tab = session.user.accountRole === 'instructor' ? 'instructor' : 'board';
+      ui.tab = session.user.accountRole === 'instructor' ? 'teams' : 'board';
       showToast(`Welcome, ${session.user.fullName}!`, 'success');
       await loadWorkspaces(ui.wsId);
     } catch (err) {
@@ -551,7 +706,7 @@ async function demoLogin(email) {
   try {
     const session = await track(api.login({ email, password: api.demoPassword }));
     store.user = session.user;
-    ui.tab = session.user.accountRole === 'instructor' ? 'instructor' : 'board';
+    ui.tab = session.user.accountRole === 'instructor' ? 'teams' : 'board';
     await loadWorkspaces(ui.wsId);
     showToast(`Signed in as ${session.user.fullName}`, 'info');
   } catch (e) {
@@ -567,6 +722,20 @@ async function signOut() {
   filters = emptyFilters();
   showToast('Signed out', 'info');
   render();
+}
+
+/** Browser-notification switch shown in the profile (state comes from the browser, not the API). */
+function desktopReminderControl() {
+  const state = desktopReminderState();
+  const line = (text, cls = 'text-slate-600') => `<p class="text-xs ${cls}">${text}</p>`;
+  if (state === 'unsupported') return line('Desktop notifications are not supported in this browser.', 'text-slate-500');
+  if (state === 'granted') return line(`${Icons.check.replace('w-4 h-4', 'w-3.5 h-3.5 inline -mt-0.5 text-emerald-600')} <span class="font-semibold">Desktop reminders are on</span> while TaskPulse is open.`);
+  if (state === 'denied') return line('Desktop notifications are blocked. Allow them for this site in your browser settings.', 'text-amber-700 font-medium');
+  return `
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      ${line('Also show a desktop notification while TaskPulse is open.')}
+      <button type="button" onclick="enableDesktopReminders().then(() => { const c = document.getElementById('desktop-reminder-control'); if (c) c.innerHTML = desktopReminderControl(); })" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-indigo-700 bg-white border border-indigo-200 rounded-lg hover:bg-indigo-50">${Icons.bell.replace('w-5 h-5', 'w-3.5 h-3.5')} Enable</button>
+    </div>`;
 }
 
 function openProfileModal() {
@@ -595,6 +764,15 @@ function openProfileModal() {
               </select>
             </div>` : ''}
         </div>
+        ${u.accountRole === 'student' ? `
+          <fieldset class="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
+            <legend class="text-xs font-bold uppercase tracking-wider text-slate-700 px-1">Deadline reminders</legend>
+            <label class="flex items-start gap-2.5 cursor-pointer">
+              <input type="checkbox" name="emailReminders" ${u.emailReminders !== false ? 'checked' : ''} class="mt-0.5 rounded text-indigo-600 focus:ring-indigo-500" />
+              <span class="text-sm text-slate-700"><span class="font-semibold">Email me</span> 24 hours before a task where I am Responsible (R) is due.</span>
+            </label>
+            <div id="desktop-reminder-control">${desktopReminderControl()}</div>
+          </fieldset>` : ''}
         ${errorBox()}
         ${modalFooter('Save Profile')}
       </form>
@@ -608,7 +786,11 @@ function openProfileModal() {
     await withButton(f.querySelector('button[type="submit"]'), async () => {
       try {
         const jobs = [];
-        if (fullName !== u.fullName) jobs.push(api.updateMe({ fullName }));
+        const mePatch = {};
+        if (fullName !== u.fullName) mePatch.fullName = fullName;
+        const emailBox = formControl(f, 'emailReminders');
+        if (emailBox && emailBox.checked !== (u.emailReminders !== false)) mePatch.emailReminders = emailBox.checked;
+        if (Object.keys(mePatch).length) jobs.push(api.updateMe(mePatch));
         if (canEditRole && formControl(f, 'projectRole').value !== ws.myMembership.projectRole) jobs.push(api.updateMyMembership(ws.id, { projectRole: formControl(f, 'projectRole').value }));
         if (jobs.length === 0) { closeModal(); return; }
         await track(Promise.all(jobs));
@@ -720,6 +902,7 @@ function openJoinWorkspaceModal() {
         closeModal();
         showToast(`Joined “${ws.name}”`, 'success');
         await loadWorkspaces(ws.id);
+        if (store.teams) loadTeamsOverview(); // overview was loaded before: refresh it to include the new team
       } catch (err) {
         handleError(err, { form: f });
       }
@@ -781,7 +964,7 @@ function openRosterModal() {
               <input id="ws-sprint" name="currentSprint" required maxlength="40" value="${esc(ws.currentSprint)}" class="${inputCls}" />
             </div>
           </div>
-          <p class="text-[11px] text-slate-500">Peer reviews are collected per sprint. Change the sprint label (e.g., “Sprint 2”) to open a new review round.</p>
+          <p class="text-[11px] text-slate-500">Peer reviews are collected per sprint. Starting a new sprint (e.g., “Sprint 2”) opens a new review round and closes the current one; its results stay viewable.</p>
           ${errorBox()}
           ${modalFooter('Save Settings')}
         </form>
@@ -807,8 +990,9 @@ function openRosterModal() {
       try {
         await track(api.updateWorkspace(ws.id, patch));
         closeModal();
-        showToast('Workspace updated', 'success');
+        showToast(patch.currentSprint ? `${patch.currentSprint} started. ${ws.currentSprint} is now closed for reviews.` : 'Workspace updated', 'success');
         ui.peerDrafts = {};
+        ui.reviewSprint = null;
         await loadWorkspace(ws.id);
       } catch (err) {
         handleError(err, { form: f });
@@ -1047,6 +1231,8 @@ async function submitPeerReview(revieweeId, btn) {
       showToast('Review submitted anonymously', 'success');
     } catch (err) {
       handleError(err);
+      // A teammate may have started a new sprint meanwhile: reload to show the fresh state.
+      if (err && err.code === 'SPRINT_CLOSED') { ui.reviewSprint = null; await loadWorkspace(store.wsId); return; }
     }
   });
   render();
@@ -1202,8 +1388,24 @@ function renderHeader() {
   const ws = store.workspace;
   const readOnly = isReadOnly();
   const alerts = getAlerts();
+  const myAlerts = alerts.filter(a => a.mine);
+  const teamAlerts = alerts.filter(a => !a.mine);
+  // Students are reminded about their own (R) tasks; observers see the whole team.
+  const badgeCount = readOnly ? alerts.length : myAlerts.length;
   const isStudent = user.accountRole === 'student';
+  const alertRow = (a) => `
+    <button type="button" onclick="ui.notifOpen=false; render(); openTaskModal(${js(a.task.id)});" class="w-full text-left p-3.5 hover:bg-slate-50 flex items-start gap-3">
+      <span class="mt-0.5 px-2 py-0.5 rounded-md text-[10px] font-bold uppercase shrink-0 ${a.ds.type === 'overdue' ? 'bg-red-100 text-red-700' : 'bg-amber-100 text-amber-800'}">${esc(a.ds.label)}</span>
+      <div class="min-w-0 flex-1">
+        <div class="text-xs font-semibold text-slate-900 truncate">${esc(a.task.title)}</div>
+        <div class="text-[11px] text-slate-500 mt-0.5">R: <span class="font-semibold text-indigo-700">${esc(memberName(a.task.raci.responsibleId))}</span> · Due ${esc(a.task.dueDate)}</div>
+      </div>
+    </button>`;
+  const alertSection = (title, list, empty) => `
+    <div class="px-4 pt-3 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-500">${title} (${list.length})</div>
+    ${list.length ? list.map(alertRow).join('') : `<div class="px-4 pb-3 text-xs text-slate-400">${empty}</div>`}`;
   const tabs = [
+    ...(user.accountRole === 'instructor' ? [{ id: 'teams', label: 'All Teams', icon: Icons.chart }] : []),
     { id: 'board', label: 'Kanban Board', icon: Icons.kanban },
     { id: 'peer', label: 'Peer Review', icon: Icons.peer },
     ...(CFG.features.ics ? [{ id: 'analytics', label: 'ICS (beta)', icon: Icons.chart }] : []),
@@ -1237,26 +1439,26 @@ function renderHeader() {
         <div class="flex items-center gap-2 shrink-0">
           ${ws ? `
             <div class="relative">
-              <button type="button" onclick="ui.notifOpen = !ui.notifOpen; ui.menuOpen = false; render();" aria-label="Deadline alerts" class="relative p-2 rounded-xl text-slate-600 hover:text-indigo-700 hover:bg-indigo-50">
+              <button type="button" onclick="ui.notifOpen = !ui.notifOpen; ui.menuOpen = false; render();" aria-label="Deadline reminders${badgeCount ? `: ${badgeCount}` : ''}" class="relative p-2 rounded-xl text-slate-600 hover:text-indigo-700 hover:bg-indigo-50">
                 ${Icons.bell}
-                ${alerts.length ? `<span class="absolute -top-0.5 -right-0.5 w-5 h-5 rounded-full bg-red-600 text-white text-[10px] font-bold flex items-center justify-center ring-2 ring-white">${alerts.length}</span>` : ''}
+                ${badgeCount ? `<span class="absolute -top-0.5 -right-0.5 w-5 h-5 rounded-full bg-red-600 text-white text-[10px] font-bold flex items-center justify-center ring-2 ring-white">${badgeCount}</span>` : ''}
               </button>
               ${ui.notifOpen ? `
                 <div class="absolute right-0 mt-2 w-80 sm:w-96 bg-white rounded-2xl shadow-xl border border-slate-200 z-50 overflow-hidden animate-fade-in">
                   <div class="px-4 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
-                    <span class="text-xs font-bold text-slate-800 uppercase tracking-wider">Deadlines</span>
-                    <span class="text-[11px] font-semibold text-red-600">${alerts.length} active</span>
+                    <span class="text-xs font-bold text-slate-800 uppercase tracking-wider">Deadline reminders</span>
+                    <span class="text-[11px] font-semibold text-slate-500">overdue or due within 24h</span>
                   </div>
-                  <div class="max-h-72 overflow-y-auto divide-y divide-slate-100">
-                    ${alerts.length === 0 ? '<div class="p-5 text-center text-xs text-slate-500">No overdue tasks and nothing due in the next 24 hours.</div>' : alerts.map(a => `
-                      <button type="button" onclick="ui.notifOpen=false; render(); openTaskModal(${js(a.task.id)});" class="w-full text-left p-3.5 hover:bg-slate-50 flex items-start gap-3">
-                        <span class="mt-0.5 px-2 py-0.5 rounded-md text-[10px] font-bold uppercase shrink-0 ${a.ds.type === 'overdue' ? 'bg-red-100 text-red-700' : 'bg-amber-100 text-amber-800'}">${esc(a.ds.label)}</span>
-                        <div class="min-w-0 flex-1">
-                          <div class="text-xs font-semibold text-slate-900 truncate">${esc(a.task.title)}</div>
-                          <div class="text-[11px] text-slate-500 mt-0.5">R: <span class="font-semibold text-indigo-700">${esc(memberName(a.task.raci.responsibleId))}</span> · Due ${esc(a.task.dueDate)}</div>
-                        </div>
-                      </button>`).join('')}
+                  <div class="max-h-80 overflow-y-auto divide-y divide-slate-100">
+                    ${readOnly
+                      ? alertSection('Team', alerts, 'No overdue tasks and nothing due in the next 24 hours.')
+                      : alertSection('Assigned to you (R)', myAlerts, 'Nothing urgent for you.') + alertSection('Rest of the team', teamAlerts, 'Nothing urgent for the team.')}
                   </div>
+                  ${!readOnly && desktopReminderState() === 'default' ? `
+                    <div class="px-4 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-between gap-2">
+                      <span class="text-[11px] text-slate-600">Get a desktop notification for your tasks</span>
+                      <button type="button" onclick="enableDesktopReminders()" class="px-2.5 py-1 text-[11px] font-semibold text-indigo-700 bg-white border border-indigo-200 rounded-lg hover:bg-indigo-50">Enable</button>
+                    </div>` : ''}
                 </div>` : ''}
             </div>` : ''}
 
@@ -1284,7 +1486,7 @@ function renderHeader() {
         <div class="max-w-7xl mx-auto px-4 sm:px-6 flex items-center border-t border-slate-100 overflow-x-auto">
           <nav class="flex items-center gap-1 py-1.5" aria-label="Sections">
             ${tabs.map(tab => `
-              <button type="button" onclick="ui.tab=${js(tab.id)}; saveUiPrefs(); render();" ${ui.tab === tab.id ? 'aria-current="page"' : ''} class="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap transition ${ui.tab === tab.id ? 'bg-indigo-600 text-white' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'}">${tab.icon} ${tab.label}</button>
+              <button type="button" onclick="selectTab(${js(tab.id)})" ${ui.tab === tab.id ? 'aria-current="page"' : ''} class="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap transition ${ui.tab === tab.id ? 'bg-indigo-600 text-white' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'}">${tab.icon} ${tab.label}</button>
             `).join('')}
           </nav>
         </div>` : ''}
@@ -1293,7 +1495,7 @@ function renderHeader() {
 }
 
 function renderReadOnlyBanner() {
-  if (!store.workspace) return '';
+  if (!store.workspace || ui.tab === 'teams') return '';
   if (isReadOnly()) {
     return `
       <div class="bg-amber-50 border-b border-amber-200">
@@ -1390,6 +1592,29 @@ function renderTaskCard(task, colIdx, readOnly) {
     </div>`;
 }
 
+/** In-app reminder for the current user's own (R) tasks that are overdue or due within 24h. */
+function renderMyReminderBanner(readOnly) {
+  if (readOnly) return '';
+  const mine = getAlerts().filter(a => a.mine);
+  if (!mine.length) return '';
+  const overdue = mine.filter(a => a.ds.type === 'overdue').length;
+  const soon = mine.length - overdue;
+  const parts = [];
+  if (overdue) parts.push(`<b>${overdue}</b> overdue`);
+  if (soon) parts.push(`<b>${soon}</b> due within 24 hours`);
+  const showingMine = filters.raciRole === 'R' && filters.memberId === 'all';
+  return `
+    <div role="status" class="mb-4 flex flex-wrap items-center justify-between gap-3 px-4 py-3 rounded-2xl border ${overdue ? 'bg-red-50 border-red-200 text-red-900' : 'bg-amber-50 border-amber-200 text-amber-900'}">
+      <div class="flex items-center gap-2.5 text-sm">
+        <span class="${overdue ? 'text-red-600' : 'text-amber-600'}">${Icons.bell}</span>
+        <span>Your tasks (you are R): ${parts.join(' and ')}.</span>
+      </div>
+      ${showingMine
+        ? '<button type="button" onclick="filters=emptyFilters(); render();" class="px-3 py-1.5 text-xs font-semibold bg-white border border-slate-200 rounded-lg hover:bg-slate-50">Show all tasks</button>'
+        : '<button type="button" onclick="filters=emptyFilters(); filters.raciRole=\'R\'; render();" class="px-3 py-1.5 text-xs font-semibold bg-white border border-slate-200 rounded-lg hover:bg-slate-50">Show only my tasks</button>'}
+    </div>`;
+}
+
 function renderKanbanView() {
   const readOnly = isReadOnly();
   const members = seatMembers();
@@ -1405,6 +1630,7 @@ function renderKanbanView() {
           <p class="text-xs text-slate-500">${esc(store.workspace.currentSprint)} · ${done}/${store.tasks.length} tasks done</p>
         </div>
       </div>
+      ${renderMyReminderBanner(readOnly)}
 
       <div class="bg-white rounded-2xl border border-slate-200 p-3.5 mb-5 shadow-sm flex flex-wrap items-center justify-between gap-3">
         <div class="flex flex-wrap items-center gap-2 flex-1 min-w-[240px]">
@@ -1460,9 +1686,25 @@ function renderKanbanView() {
 // =========================================================================
 // RENDER: PEER REVIEW
 // =========================================================================
+/** Sprint switcher for review views; past sprints are read-only. */
+function renderSprintPicker() {
+  const ws = store.workspace;
+  const list = ws.sprints && ws.sprints.length ? ws.sprints : [ws.currentSprint];
+  const shown = viewedSprint();
+  if (list.length <= 1) return `<span class="inline-flex px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 text-xs font-bold">${esc(shown)}</span>`;
+  return `
+    <label class="inline-flex items-center gap-2 text-xs font-semibold text-slate-600">
+      <span>Sprint</span>
+      <select onchange="selectReviewSprint(this.value)" class="px-2.5 py-1 text-xs font-bold text-indigo-700 bg-indigo-50 border border-indigo-200 rounded-full outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer">
+        ${list.slice().reverse().map(s => `<option value="${esc(s)}" ${s === shown ? 'selected' : ''}>${esc(s)} — ${s === ws.currentSprint ? 'current' : 'closed'}</option>`).join('')}
+      </select>
+    </label>`;
+}
+
 function renderPeerReviewView() {
   const readOnly = isReadOnly();
-  const sprint = store.workspace.currentSprint;
+  const sprint = viewedSprint();
+  const closed = isViewingClosedSprint();
   const teammates = seatMembers().filter(m => m.userId !== store.user.id);
   const stats = computeMemberStats();
   const submitted = store.myReviews.length;
@@ -1470,6 +1712,16 @@ function renderPeerReviewView() {
   const formFor = (tm) => {
     const review = store.myReviews.find(r => r.revieweeId === tm.userId);
     const draft = ui.peerDrafts[tm.userId] || newDraft();
+    if (closed && !review) {
+      return `
+        <div class="self-start bg-white rounded-2xl border border-slate-200 p-5 shadow-sm flex items-center justify-between gap-3">
+          <div class="flex items-center gap-3 min-w-0">
+            <div class="w-11 h-11 rounded-full ${avatarColor(tm.userId)} text-white text-sm font-bold flex items-center justify-center shrink-0">${getInitials(tm.fullName)}</div>
+            <div class="min-w-0"><h3 class="text-base font-bold text-slate-900 truncate">${esc(tm.fullName)}</h3><p class="text-xs text-slate-500">${esc(roleLabel(tm))}</p></div>
+          </div>
+          <span class="px-2.5 py-1 rounded-full bg-slate-100 text-slate-600 border border-slate-200 text-xs font-semibold">Not reviewed · closed</span>
+        </div>`;
+    }
     return `
       <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
         <div class="flex items-center justify-between gap-3 pb-4 border-b border-slate-100">
@@ -1526,15 +1778,21 @@ function renderPeerReviewView() {
     <div class="space-y-6 animate-fade-in">
       <div class="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm flex flex-wrap items-center justify-between gap-4">
         <div>
-          <div class="inline-flex px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 text-xs font-bold mb-2">${esc(sprint)}</div>
+          <div class="mb-2">${renderSprintPicker()}</div>
           <h2 class="text-xl font-extrabold text-slate-900">Peer Review</h2>
-          <p class="text-sm text-slate-500 mt-1 max-w-2xl">Rate each teammate on three criteria (1–5). Self-review is blocked. Your name is never shown next to your ratings.</p>
+          <p class="text-sm text-slate-500 mt-1 max-w-2xl">Rate each teammate on three criteria (1–5) at the end of the sprint. Self-review is blocked. Your name is never shown next to your ratings.</p>
         </div>
         <div class="px-4 py-3 rounded-xl bg-slate-50 border border-slate-200 text-right">
           <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Your progress</div>
           <div class="text-lg font-extrabold text-indigo-700">${readOnly ? 'Read-only' : `${submitted} / ${teammates.length} submitted`}</div>
         </div>
       </div>
+
+      ${closed ? `
+        <div class="p-4 rounded-2xl bg-slate-100 border border-slate-200 text-sm text-slate-700 font-medium flex flex-wrap items-center justify-between gap-2.5">
+          <span class="flex items-center gap-2">${Icons.lock} ${esc(sprint)} is closed. You are viewing its results; new reviews go to ${esc(store.workspace.currentSprint)}.</span>
+          <button type="button" onclick="selectReviewSprint(${js(store.workspace.currentSprint)})" class="px-3 py-1.5 text-xs font-semibold text-indigo-700 bg-white border border-indigo-200 rounded-lg hover:bg-indigo-50">Go to ${esc(store.workspace.currentSprint)}</button>
+        </div>` : ''}
 
       ${readOnly
         ? `<div class="p-4 rounded-2xl bg-amber-50 border border-amber-200 text-sm text-amber-900 font-medium flex items-center gap-2.5">${Icons.lock} Observers cannot submit reviews. Aggregates and anonymous comments are in the Instructor View.</div>`
@@ -1573,6 +1831,9 @@ function renderInstructorView() {
   const stats = computeMemberStats();
   const idle = stats.filter(s => s.doneAsR === 0);
   const comments = (store.reviewSummary && store.reviewSummary.comments) || [];
+  const sprint = viewedSprint();
+  const reviewsGiven = stats.reduce((a, s) => a + s.givenCount, 0);
+  const reviewsExpected = stats.reduce((a, s) => a + s.expectedGiven, 0);
 
   return `
     <div class="space-y-6 animate-fade-in">
@@ -1590,7 +1851,7 @@ function renderInstructorView() {
         <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
           <div class="text-xs font-semibold uppercase tracking-wider text-slate-500">Team</div>
           <div class="flex items-baseline justify-between mt-2"><span class="text-3xl font-extrabold text-slate-900">${ws.memberCount}</span><span class="text-xs font-semibold text-slate-500">of ${ws.maxMembers} seats</span></div>
-          <div class="mt-3 text-xs text-slate-500">${esc(ws.currentSprint)} · code <span class="font-mono font-bold text-indigo-700">${esc(ws.inviteCode)}</span></div>
+          <div class="mt-3 text-xs text-slate-500">${esc(ws.currentSprint)} · reviews <span class="font-bold ${reviewsGiven < reviewsExpected ? 'text-amber-700' : 'text-emerald-700'}">${reviewsGiven}/${reviewsExpected}</span> submitted</div>
         </div>
         <div class="bg-white rounded-2xl border ${idle.length ? 'border-amber-300' : 'border-emerald-200'} p-5 shadow-sm">
           <div class="text-xs font-semibold uppercase tracking-wider text-slate-600">No completed tasks yet</div>
@@ -1602,11 +1863,11 @@ function renderInstructorView() {
       <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
         <div class="lg:col-span-7 bg-white rounded-2xl border border-slate-200 p-6 shadow-sm">
           <h3 class="text-base font-bold text-slate-900">Progress by member</h3>
-          <p class="text-xs text-slate-500 mb-4">Counts tasks where the member is Responsible (R).</p>
+          <p class="text-xs text-slate-500 mb-4">Tasks where the member is Responsible (R). Peer columns refer to ${esc(sprint)}.</p>
           <div class="overflow-x-auto">
             <table class="w-full text-xs">
               <thead><tr class="text-left text-slate-500 border-b border-slate-200">
-                <th class="py-2 pr-2 font-semibold">Member</th><th class="py-2 px-2 font-semibold text-right">Done</th><th class="py-2 px-2 font-semibold text-right">Open</th><th class="py-2 px-2 font-semibold text-right">Overdue</th><th class="py-2 pl-2 font-semibold text-right">Peer avg</th>${CFG.features.ics ? '<th class="py-2 pl-2 font-semibold text-right">ICS</th>' : ''}
+                <th class="py-2 pr-2 font-semibold">Member</th><th class="py-2 px-2 font-semibold text-right">Done</th><th class="py-2 px-2 font-semibold text-right">Open</th><th class="py-2 px-2 font-semibold text-right">Overdue</th><th class="py-2 px-2 font-semibold text-right">Peer avg</th><th class="py-2 pl-2 font-semibold text-right" title="Peer reviews this member submitted in ${esc(sprint)}">Reviews given</th>${CFG.features.ics ? '<th class="py-2 pl-2 font-semibold text-right">ICS</th>' : ''}
               </tr></thead>
               <tbody>
                 ${stats.map(s => `
@@ -1615,7 +1876,8 @@ function renderInstructorView() {
                     <td class="py-2.5 px-2 text-right font-bold text-emerald-700">${s.doneAsR}</td>
                     <td class="py-2.5 px-2 text-right">${s.openAsR}</td>
                     <td class="py-2.5 px-2 text-right ${s.overdueAsR ? 'font-bold text-red-600' : ''}">${s.overdueAsR}</td>
-                    <td class="py-2.5 pl-2 text-right">${s.peerAvg != null ? `${s.peerAvg}/5` : '—'}</td>
+                    <td class="py-2.5 px-2 text-right">${s.peerAvg != null ? `${s.peerAvg}/5` : '—'}</td>
+                    <td class="py-2.5 pl-2 text-right ${s.givenCount < s.expectedGiven ? 'font-bold text-amber-700' : 'text-emerald-700'}">${s.givenCount}/${s.expectedGiven}</td>
                     ${CFG.features.ics ? `<td class="py-2.5 pl-2 text-right font-bold text-indigo-700">${s.ics.value}%</td>` : ''}
                   </tr>`).join('')}
               </tbody>
@@ -1651,7 +1913,10 @@ function renderInstructorView() {
       </div>
 
       <div class="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm">
-        <h3 class="text-base font-bold text-slate-900 mb-1">Anonymous peer feedback · ${esc(ws.currentSprint)}</h3>
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-1">
+          <h3 class="text-base font-bold text-slate-900">Anonymous peer feedback</h3>
+          ${renderSprintPicker()}
+        </div>
         ${!isReadOnly()
           ? '<p class="text-xs text-slate-500">Visible to instructors (observers) only.</p>'
           : (comments.length === 0
@@ -1671,6 +1936,73 @@ function renderInstructorView() {
                 }).join('')}
               </div>`)}
       </div>
+    </div>`;
+}
+
+// =========================================================================
+// RENDER: ALL TEAMS (instructor overview across workspaces)
+// =========================================================================
+function renderTeamsView() {
+  const t = store.teams;
+  if (!t || (t.loading && !t.rows.length)) return renderLoading('Loading team overview…');
+  const rows = t.rows;
+  const badge = {
+    attention: '<span class="inline-flex px-2.5 py-1 rounded-full text-[11px] font-bold bg-red-100 text-red-700 border border-red-200">Needs attention</span>',
+    watch: '<span class="inline-flex px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800 border border-amber-200">Watch</span>',
+    ok: '<span class="inline-flex px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">On track</span>'
+  };
+  const count = (s) => rows.filter(r => r.status === s).length;
+
+  return `
+    <div class="space-y-6 animate-fade-in">
+      <div class="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 class="text-lg font-extrabold text-slate-900">All teams</h1>
+          <p class="text-xs text-slate-500">Teams you observe, most urgent first. <b>Needs attention</b>: overdue tasks. <b>Watch</b>: someone has no completed task or peer reviews are missing.</p>
+        </div>
+        <button type="button" onclick="loadTeamsOverview()" ${t.loading ? 'disabled' : ''} class="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-200 rounded-xl hover:bg-slate-50 disabled:opacity-50">${Icons.refresh} ${t.loading ? 'Refreshing…' : 'Refresh'}</button>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div class="bg-white rounded-2xl border ${count('attention') ? 'border-red-300' : 'border-slate-200'} p-5 shadow-sm"><div class="text-xs font-semibold uppercase tracking-wider text-slate-500">Needs attention</div><div class="text-3xl font-extrabold mt-2 ${count('attention') ? 'text-red-600' : 'text-slate-900'}">${count('attention')}</div></div>
+        <div class="bg-white rounded-2xl border ${count('watch') ? 'border-amber-300' : 'border-slate-200'} p-5 shadow-sm"><div class="text-xs font-semibold uppercase tracking-wider text-slate-500">Watch</div><div class="text-3xl font-extrabold mt-2 ${count('watch') ? 'text-amber-600' : 'text-slate-900'}">${count('watch')}</div></div>
+        <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm"><div class="text-xs font-semibold uppercase tracking-wider text-slate-500">On track</div><div class="text-3xl font-extrabold mt-2 text-emerald-600">${count('ok')}</div></div>
+      </div>
+
+      ${rows.length === 0 ? `
+        <div class="bg-white rounded-2xl border border-slate-200 p-8 text-center text-sm text-slate-500">You are not observing any team yet. Use <b>Join</b> with a team's invite code.</div>
+      ` : `
+        <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-x-auto">
+          <table class="w-full text-xs min-w-[720px]">
+            <thead><tr class="text-left text-slate-500 border-b border-slate-200">
+              <th class="py-3 px-4 font-semibold">Team</th>
+              <th class="py-3 px-2 font-semibold">Status</th>
+              <th class="py-3 px-2 font-semibold">Completion</th>
+              <th class="py-3 px-2 font-semibold text-right">Overdue</th>
+              <th class="py-3 px-2 font-semibold text-right">Due &lt;24h</th>
+              <th class="py-3 px-2 font-semibold text-right">Peer reviews</th>
+              <th class="py-3 px-4"></th>
+            </tr></thead>
+            <tbody>
+              ${rows.map(r => `
+                <tr class="border-b border-slate-100 align-top">
+                  <td class="py-3 px-4">
+                    <div class="font-bold text-slate-900 text-sm">${esc(r.ws.name)}</div>
+                    <div class="text-slate-500">${esc(r.ws.courseCode)} · ${r.seats} member(s) · ${esc(r.ws.currentSprint)}</div>
+                  </td>
+                  <td class="py-3 px-2">${badge[r.status]}${r.reasons.length ? `<div class="text-[11px] text-slate-500 mt-1">${esc(r.reasons.join(' · '))}</div>` : ''}</td>
+                  <td class="py-3 px-2 w-40">
+                    <div class="flex items-center gap-2"><div class="flex-1 h-2 rounded-full bg-slate-100 overflow-hidden"><div class="h-full bg-indigo-600 rounded-full" style="width:${r.pct}%"></div></div><span class="font-semibold text-slate-700 w-9 text-right">${r.pct}%</span></div>
+                    <div class="text-[11px] text-slate-500 mt-1">${r.done}/${r.total} tasks</div>
+                  </td>
+                  <td class="py-3 px-2 text-right ${r.overdue ? 'font-bold text-red-600' : 'text-slate-600'}">${r.overdue}</td>
+                  <td class="py-3 px-2 text-right ${r.dueSoon ? 'font-semibold text-amber-700' : 'text-slate-600'}">${r.dueSoon}</td>
+                  <td class="py-3 px-2 text-right ${r.reviewsGiven < r.reviewsExpected ? 'font-semibold text-amber-700' : 'text-emerald-700'}">${r.reviewsGiven}/${r.reviewsExpected}</td>
+                  <td class="py-3 px-4 text-right"><button type="button" onclick="openTeam(${js(r.ws.id)})" class="px-3 py-1.5 text-xs font-semibold text-indigo-700 bg-indigo-50 rounded-lg hover:bg-indigo-100 whitespace-nowrap">Open team</button></td>
+                </tr>`).join('')}
+            </tbody>
+          </table>
+        </div>`}
     </div>`;
 }
 
@@ -1732,6 +2064,7 @@ function render() {
   else if (!store.workspace) main = store.wsError
     ? `<div class="py-16 text-center text-sm text-slate-600">Could not load the workspace. <button type="button" onclick="loadWorkspaces()" class="font-semibold text-indigo-600 hover:underline">Retry</button></div>`
     : renderNoWorkspace();
+  else if (ui.tab === 'teams' && store.user.accountRole === 'instructor') main = renderTeamsView();
   else if (ui.tab === 'peer') main = renderPeerReviewView();
   else if (ui.tab === 'instructor') main = renderInstructorView();
   else if (ui.tab === 'analytics' && CFG.features.ics) main = renderAnalyticsView();

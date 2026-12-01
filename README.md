@@ -42,9 +42,9 @@ legacy/               исходный прототип v0 (один HTML-фай
 | Kanban Task Board | Must | ✅ 4 колонки, drag & drop, кнопки перемещения |
 | RACI Role Assignment | Must | ✅ ровно один R и один A, C/I по желанию |
 | Due Date & Deadline Highlight | Must | ✅ просрочка, < 24 ч, колокольчик |
-| Peer Review Module | Should | ✅ анонимно, раз за спринт, без самооценки |
-| Instructor Monitoring View | Should | ✅ роль observer, только чтение |
-| Automated Reminders | Should | ⏳ в UI есть; письма — задача бэкенда (см. контракт §6) |
+| Peer Review Module | Should | ✅ анонимно, раз за спринт, без самооценки; история спринтов, прошлые закрыты для новых оценок |
+| Instructor Monitoring View | Should | ✅ роль observer, только чтение; сводка «All Teams» с проблемными командами наверху; кто не сдал peer review |
+| Automated Reminders | Should | ✅ фронтенд: колокольчик и плашка по моим (R) задачам, уведомления браузера, настройка email. ⏳ отправка писем — фоновая задача бэкенда (контракт §3, п. 10) |
 | ICS | Out of Scope | 🔒 код за флагом `features.ics`, выключен |
 
 ## Известные ограничения mock-режима

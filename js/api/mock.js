@@ -120,7 +120,16 @@
 
   // ---------- DTO mappers (what the server would return) ----------
   function userDto(u) {
-    return { id: u.id, fullName: u.fullName, email: u.email, accountRole: u.accountRole, createdAt: u.createdAt };
+    return {
+      id: u.id, fullName: u.fullName, email: u.email, accountRole: u.accountRole, createdAt: u.createdAt,
+      emailReminders: u.emailReminders !== false // default on; older stored users have no field
+    };
+  }
+  // All sprint labels in order; the last one is always currentSprint.
+  function sprintsOf(ws) {
+    const list = Array.isArray(ws.sprints) ? ws.sprints.slice() : [];
+    if (!list.includes(ws.currentSprint)) list.push(ws.currentSprint);
+    return list;
   }
   function seatsTaken(db, wsId) {
     return db.memberships.filter(m => m.workspaceId === wsId && m.memberRole !== 'observer').length;
@@ -129,7 +138,7 @@
     const mine = db.memberships.find(m => m.workspaceId === ws.id && m.userId === me.id);
     return {
       id: ws.id, name: ws.name, courseCode: ws.courseCode, inviteCode: ws.inviteCode,
-      currentSprint: ws.currentSprint, ownerId: ws.ownerId,
+      currentSprint: ws.currentSprint, sprints: sprintsOf(ws), ownerId: ws.ownerId,
       memberCount: seatsTaken(db, ws.id), maxMembers: MAX_MEMBERS, createdAt: ws.createdAt,
       myMembership: { memberRole: mine ? mine.memberRole : 'observer', projectRole: mine ? mine.projectRole : null }
     };
@@ -297,9 +306,15 @@
     updateMe(input = {}) {
       return this._run(db => {
         const me = this._me(db);
+        const has = (k) => Object.prototype.hasOwnProperty.call(input, k);
+        if (!has('fullName') && !has('emailReminders')) throw err.validation({ _: 'Nothing to update.' });
+        const details = {};
         const fullName = trim(input.fullName);
-        if (!isStr(fullName) || fullName.length < 2 || fullName.length > 80) throw err.validation({ fullName: 'Full name must be 2–80 characters.' });
-        me.fullName = fullName;
+        if (has('fullName') && (!isStr(fullName) || fullName.length < 2 || fullName.length > 80)) details.fullName = 'Full name must be 2–80 characters.';
+        if (has('emailReminders') && typeof input.emailReminders !== 'boolean') details.emailReminders = 'emailReminders must be true or false.';
+        throwIfErrors(details);
+        if (has('fullName')) me.fullName = fullName;
+        if (has('emailReminders')) me.emailReminders = input.emailReminders;
         return userDto(me);
       }, { write: true });
     }
@@ -378,7 +393,12 @@
         throwIfErrors(details);
         if (has('name')) ws.name = name;
         if (has('courseCode')) ws.courseCode = courseCode;
-        if (has('currentSprint')) ws.currentSprint = sprint;
+        if (has('currentSprint') && sprint !== ws.currentSprint) {
+          ws.sprints = sprintsOf(ws);                  // keep history of earlier sprints
+          if (!ws.sprints.includes(sprint)) ws.sprints.push(sprint);
+          else ws.sprints = ws.sprints.filter(s => s !== sprint).concat(sprint); // re-opened sprint moves to the end
+          ws.currentSprint = sprint;
+        }
         return workspaceDto(db, ws, me);
       }, { write: true });
     }
@@ -468,6 +488,9 @@
         if (!isStr(comment) || comment.length > 1000) details.comment = 'Comment must be up to 1000 characters.';
         if (sprint.length > 40) details.sprint = 'Sprint label too long.';
         throwIfErrors(details);
+        if (sprint !== ws.currentSprint) {
+          throw new ApiError(422, 'SPRINT_CLOSED', `${sprint} is closed. Reviews can only be submitted for the current sprint (${ws.currentSprint}).`);
+        }
 
         const reviewee = db.memberships.find(m => m.workspaceId === wsId && m.userId === input.revieweeId && m.memberRole !== 'observer');
         if (!reviewee) throw err.validation({ revieweeId: 'Reviewee must be a team member of this workspace.' });
@@ -508,6 +531,7 @@
             return {
               userId: m.userId,
               reviewCount: rs.length,
+              givenCount: reviews.filter(r => r.reviewerId === m.userId).length,
               average: avg(rs.map(r => (r.technical + r.communication + r.reliability) / 3)),
               technical: avg(rs.map(r => r.technical)),
               communication: avg(rs.map(r => r.communication)),

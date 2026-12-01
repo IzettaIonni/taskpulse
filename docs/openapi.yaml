@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: TaskPulse API
-  version: 1.0.0
+  version: 1.1.0
   description: |
     REST contract between the TaskPulse web frontend and its backend.
     Scope = Project Charter MVP: 5 Must features (Auth & Profiles, Group Workspace,
@@ -310,7 +310,8 @@ paths:
       - $ref: '#/components/parameters/WorkspaceId'
     post:
       tags: [PeerReviews]
-      summary: Submit a review of a teammate (owner/member only, once per reviewee per sprint)
+      summary: Submit a review of a teammate (owner/member only, once per reviewee per sprint, current sprint only)
+      description: A `sprint` other than the workspace `currentSprint` is rejected with 422 SPRINT_CLOSED.
       requestBody:
         required: true
         content:
@@ -391,7 +392,7 @@ components:
 
   responses:
     ValidationError:
-      description: Input failed validation (code VALIDATION_ERROR, or a specific rule code such as SELF_REVIEW)
+      description: Input failed validation (code VALIDATION_ERROR, or a specific rule code such as SELF_REVIEW or SPRINT_CLOSED)
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
@@ -440,6 +441,7 @@ components:
                 - WORKSPACE_FULL
                 - ALREADY_REVIEWED
                 - SELF_REVIEW
+                - SPRINT_CLOSED
                 - INTERNAL_ERROR
             message:
               type: string
@@ -470,13 +472,17 @@ components:
 
     User:
       type: object
-      required: [id, fullName, email, accountRole, createdAt]
+      required: [id, fullName, email, accountRole, createdAt, emailReminders]
       properties:
         id: { type: string }
         fullName: { type: string }
         email: { type: string, format: email }
         accountRole: { $ref: '#/components/schemas/AccountRole' }
         createdAt: { type: string, format: date-time }
+        emailReminders:
+          type: boolean
+          default: true
+          description: 'Opt-in for the backend reminder job: email 24h before a task where this user is Responsible is due. Since v1.1.'
 
     Session:
       type: object
@@ -503,19 +509,26 @@ components:
 
     UpdateMeInput:
       type: object
-      required: [fullName]
+      minProperties: 1
+      description: Send only the fields to change.
       properties:
         fullName: { type: string, minLength: 2, maxLength: 80 }
+        emailReminders: { type: boolean }
 
     Workspace:
       type: object
-      required: [id, name, courseCode, inviteCode, currentSprint, ownerId, memberCount, maxMembers, createdAt, myMembership]
+      required: [id, name, courseCode, inviteCode, currentSprint, sprints, ownerId, memberCount, maxMembers, createdAt, myMembership]
       properties:
         id: { type: string }
         name: { type: string }
         courseCode: { type: string }
         inviteCode: { type: string, example: TP-7KQ2, description: 'Format TP-XXXX, unique, case-insensitive on join' }
-        currentSprint: { type: string, example: Sprint 1 }
+        currentSprint: { type: string, example: Sprint 2 }
+        sprints:
+          type: array
+          items: { type: string }
+          example: [Sprint 1, Sprint 2]
+          description: 'Every sprint label ever set, oldest first; the last item equals currentSprint. Earlier sprints are closed for new reviews. Since v1.1.'
         ownerId: { type: string }
         memberCount: { type: integer, description: Seats taken (owner + members; observers excluded) }
         maxMembers: { type: integer, example: 6 }
@@ -658,10 +671,11 @@ components:
           description: One entry per owner/member, including those with zero reviews.
           items:
             type: object
-            required: [userId, reviewCount, average, technical, communication, reliability]
+            required: [userId, reviewCount, givenCount, average, technical, communication, reliability]
             properties:
               userId: { type: string }
-              reviewCount: { type: integer }
+              reviewCount: { type: integer, description: Reviews this member received in the sprint }
+              givenCount: { type: integer, description: 'Reviews this member submitted in the sprint (expected = team size - 1). Counts only, never who reviewed whom. Since v1.1.' }
               average: { type: number, nullable: true, description: 'Mean of the 3 criteria, 2 decimals; null if no reviews' }
               technical: { type: number, nullable: true }
               communication: { type: number, nullable: true }

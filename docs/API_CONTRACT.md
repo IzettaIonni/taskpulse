@@ -16,7 +16,7 @@
 | Due Date & Deadline Highlight | Must | поле `dueDate` у задачи; подсветка просрочки считается на клиенте |
 | Peer Review Module | Should | `POST /peer-reviews`, `GET /peer-reviews/mine`, `GET /peer-reviews/summary` |
 | Instructor Monitoring View | Should | отдельных эндпоинтов нет: роль `observer` и те же GET-запросы |
-| Automated Reminders | Should | API не нужен: это фоновая задача бэкенда (см. §6) |
+| Automated Reminders | Should | поле `emailReminders` в `GET/PATCH /me` + фоновая задача бэкенда (см. §3, п. 10) |
 
 Вне контракта по Charter (Out of Scope): ICS, вложения, интеграция с GitHub, шаблоны, мобильное приложение.
 
@@ -55,7 +55,13 @@
    - оценки неизменяемы;
    - reviewee — owner/member этого workspace;
    - `sprint` по умолчанию равен `workspace.currentSprint`;
-   - в `summary` никогда нет reviewer id. Студенты видят только средние, observer видит ещё и комментарии.
+   - отзыв можно оставить **только за текущий спринт**, прошлые закрыты: `422 SPRINT_CLOSED`. Читать прошлые спринты можно (`?sprint=`);
+   - в `summary` никогда нет reviewer id. Студенты видят только средние, observer видит ещё и комментарии;
+   - `givenCount` в summary — сколько отзывов участник *сдал* (ожидается «размер команды − 1»). Это счётчик для инструктора, а не информация о том, кто кого оценил.
+9. **История спринтов:** `workspace.sprints` — все метки спринтов по порядку, последняя равна `currentSprint`. Смена `currentSprint` через `PATCH /workspaces/{id}` добавляет новую метку и закрывает предыдущую для отзывов.
+10. **Напоминания о дедлайнах (Should):**
+    - **Бэкенд (фоновая задача, раз в час):** задачи со `status != done` и `dueDate` = завтра → одно письмо R-исполнителю, если у него `emailReminders = true`. Не больше одного письма на задачу в сутки. Observer писем не получает.
+    - **Фронтенд:** колокольчик показывает задачи, где пользователь — R (просрочено или срок < 24 ч). Опционально — уведомления браузера, пока вкладка открыта. Настройка `emailReminders` в профиле.
 
 ## 4. Ошибки
 
@@ -72,7 +78,7 @@
 | 403 | `FORBIDDEN`, `READ_ONLY_OBSERVER` | нет прав |
 | 404 | `NOT_FOUND`, `INVITE_NOT_FOUND` | нет ресурса или пользователь не участник |
 | 409 | `EMAIL_TAKEN`, `WORKSPACE_FULL`, `ALREADY_REVIEWED` | конфликт состояния |
-| 422 | `VALIDATION_ERROR`, `SELF_REVIEW` | неверные данные |
+| 422 | `VALIDATION_ERROR`, `SELF_REVIEW`, `SPRINT_CLOSED` | неверные данные или закрытый спринт |
 | 500 | `INTERNAL_ERROR` | ошибка сервера |
 
 `message` показывается пользователю как есть, поэтому в нём не должно быть stack trace и SQL.
@@ -109,7 +115,6 @@ CORS: бэкенд должен разрешить origin фронтенда, м
 | Что | Как добавить, не ломая v1 |
 |---|---|
 | **ICS** (Out of Scope) | Формула уже есть на клиенте за флагом `features.ics`. На сервере: `GET /workspaces/{id}/contribution`, данные — `completedAt` + `raci` + reviews |
-| **Reminders** (Should) | Фоновый job раз в час: задачи `status != done` и `dueDate` ≤ завтра → письмо R-исполнителю. API не меняется |
 | **University SSO** | Новый `POST /auth/sso/callback`, возвращает тот же `Session` |
 | **Вложения** | `POST /workspaces/{id}/tasks/{taskId}/attachments` (multipart), поле `attachments` у Task |
 | **Пагинация / фильтры** | query-параметры `?status=&limit=&cursor=` у `GET /tasks`, по умолчанию отдавать всё |
@@ -118,3 +123,10 @@ CORS: бэкенд должен разрешить origin фронтенда, м
 | **Удаление участников** | `DELETE /workspaces/{id}/members/{userId}` (owner) с переназначением R/A |
 
 Правило версионирования: в v1 можно только **добавлять** необязательные поля и новые эндпоинты. Удаление или переименование полей — это `/api/v2`.
+
+## 7. История изменений
+
+| Версия | Изменения (все обратно совместимы) |
+|---|---|
+| 1.0.0 | Первая версия: auth, workspaces, tasks + RACI, peer reviews |
+| 1.1.0 | Should-фичи: `User.emailReminders` и `PATCH /me` с частичным обновлением; `Workspace.sprints`; `givenCount` в peer review summary; новый код ошибки `SPRINT_CLOSED` |
