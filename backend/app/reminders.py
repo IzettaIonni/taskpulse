@@ -2,7 +2,8 @@
 
 Once per run (hourly by default): every open task due *tomorrow* triggers one email to its Responsible person,
 if that person opted in (users.email_reminders). reminder_log guarantees at most one email per task per user per
-day, even across restarts. A failed send leaves no log row, so the next run retries.
+day, even across restarts (each log row is committed right after its email). A failed send leaves no log row,
+so the next run retries.
 """
 import logging
 import smtplib
@@ -67,7 +68,7 @@ def run_once(db: DbSession, settings: Settings, today: date) -> int:
             log.exception("Reminder for task %s to %s failed", task.id, user.email)
             continue
         db.add(models.ReminderLog(task_id=task.id, user_id=user.id, sent_on=today))
-        db.flush()
+        db.commit()  # per email: a restart/kill mid-run must not resend what already went out
         sent += 1
     return sent
 

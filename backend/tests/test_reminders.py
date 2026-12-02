@@ -113,3 +113,28 @@ def test_scheduler_disabled_by_setting(monkeypatch):
     monkeypatch.setattr(reminders, "start_scheduler", lambda s: pytest.fail("scheduler must not start"))
     with TestClient(create_app(Settings(reminders_enabled=False, database_url=get_settings().database_url))):
         pass
+
+
+def test_process_killed_mid_run_does_not_resend_already_sent(client, monkeypatch):
+    from sqlalchemy import func, select
+
+    from app.models import ReminderLog
+
+    ws, ((owner_t, owner), (_, dev)) = team(client, size=2)
+    make_task(client, ws, owner_t, dev["id"], owner["id"], "2026-12-11", title="First")
+    make_task(client, ws, owner_t, dev["id"], owner["id"], "2026-12-11", title="Second")
+    calls = []
+
+    def dies_on_second(settings, to, subject, body):
+        calls.append(subject)
+        if len(calls) == 2:
+            raise SystemExit("container killed")  # not an Exception: nothing after this point runs
+
+    monkeypatch.setattr(reminders, "send_email", dies_on_second)
+    with pytest.raises(SystemExit):
+        run()
+    with SessionLocal() as db:
+        assert db.execute(select(func.count()).select_from(ReminderLog)).scalar_one() == 1
+    resent = []
+    monkeypatch.setattr(reminders, "send_email", lambda s, to, subj, body: resent.append(subj))
+    assert run() == 1 and resent == [calls[1]]
