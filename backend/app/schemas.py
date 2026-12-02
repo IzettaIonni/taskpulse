@@ -287,3 +287,77 @@ class TaskOut(CamelModel):
     created_at: datetime
     updated_at: datetime
     completed_at: datetime | None
+
+
+# ---------- peer reviews ----------
+from pydantic import StrictInt  # noqa: E402
+
+
+def _rating(v: int, info) -> int:
+    if not 1 <= v <= 5:
+        raise ValueError(f"{info.field_name} must be an integer 1–5.")
+    return v
+
+
+class PeerReviewIn(CamelModel):
+    reviewee_id: str
+    sprint: str | None = None
+    technical: StrictInt
+    communication: StrictInt
+    reliability: StrictInt
+    comment: str | None = ""
+
+    _r = field_validator("technical", "communication", "reliability")(_rating)
+
+    @field_validator("comment")
+    @classmethod
+    def _comment(cls, v: str | None) -> str:
+        v = v or ""
+        if len(v) > 1000:
+            raise ValueError("Comment must be up to 1000 characters.")
+        return v.strip()
+
+    @field_validator("sprint")
+    @classmethod
+    def _sprint(cls, v: str | None) -> str | None:
+        v = (v or "").strip()
+        if len(v) > 40:
+            raise ValueError("Sprint label too long.")
+        return v or None
+
+
+class PeerReviewOut(CamelModel):
+    """Deliberately has no reviewerId: reviews are anonymous (contract §3 rule 8)."""
+    id: str
+    workspace_id: str
+    sprint: str
+    reviewee_id: str
+    technical: int
+    communication: int
+    reliability: int
+    comment: str
+    created_at: datetime
+
+
+class SummaryMember(CamelModel):
+    user_id: str
+    review_count: int
+    given_count: int
+    average: float | None
+    technical: float | None
+    communication: float | None
+    reliability: float | None
+
+
+class SummaryComment(CamelModel):
+    reviewee_id: str
+    comment: str
+    technical: int
+    communication: int
+    reliability: int
+
+
+class PeerReviewSummaryOut(CamelModel):
+    sprint: str
+    members: list[SummaryMember]
+    comments: list[SummaryComment]
