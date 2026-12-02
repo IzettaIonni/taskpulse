@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session as DbSession
 
 from app import errors, models
 from app.access import get_access, seat_member_ids
-from app.db import get_db
+from app.db import Db
 from app.ids import new_id
 from app.schemas import Raci, TaskIn, TaskOut, TaskPatch
 from app.security import current_user
@@ -53,7 +53,7 @@ def _get_task(db: DbSession, workspace_id: str, task_id: str) -> models.Task:
 
 
 @router.get("/workspaces/{workspace_id}/tasks", response_model=list[TaskOut])
-def list_tasks(workspace_id: str, me: models.User = Depends(current_user), db: DbSession = Depends(get_db)):
+def list_tasks(workspace_id: str, db: Db, me: models.User = Depends(current_user)):
     get_access(db, me, workspace_id)
     rows = db.execute(select(models.Task).where(models.Task.workspace_id == workspace_id)
                       .order_by(models.Task.created_at, models.Task.id)).scalars()
@@ -61,7 +61,7 @@ def list_tasks(workspace_id: str, me: models.User = Depends(current_user), db: D
 
 
 @router.post("/workspaces/{workspace_id}/tasks", status_code=201, response_model=TaskOut)
-def create_task(workspace_id: str, body: TaskIn, me: models.User = Depends(current_user), db: DbSession = Depends(get_db)):
+def create_task(workspace_id: str, body: TaskIn, db: Db, me: models.User = Depends(current_user)):
     get_access(db, me, workspace_id, write=True)
     validate_raci(body.raci, seat_member_ids(db, workspace_id))
     now = datetime.now(timezone.utc)
@@ -75,8 +75,7 @@ def create_task(workspace_id: str, body: TaskIn, me: models.User = Depends(curre
 
 
 @router.patch("/workspaces/{workspace_id}/tasks/{task_id}", response_model=TaskOut)
-def update_task(workspace_id: str, task_id: str, body: TaskPatch, me: models.User = Depends(current_user),
-                db: DbSession = Depends(get_db)):
+def update_task(workspace_id: str, task_id: str, body: TaskPatch, db: Db, me: models.User = Depends(current_user)):
     get_access(db, me, workspace_id, write=True)
     task = _get_task(db, workspace_id, task_id)
     fields = body.model_fields_set
@@ -105,7 +104,7 @@ def update_task(workspace_id: str, task_id: str, body: TaskPatch, me: models.Use
 
 
 @router.delete("/workspaces/{workspace_id}/tasks/{task_id}", status_code=204)
-def delete_task(workspace_id: str, task_id: str, me: models.User = Depends(current_user), db: DbSession = Depends(get_db)):
+def delete_task(workspace_id: str, task_id: str, db: Db, me: models.User = Depends(current_user)):
     get_access(db, me, workspace_id, write=True)
     db.delete(_get_task(db, workspace_id, task_id))
     return Response(status_code=204)

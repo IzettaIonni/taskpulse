@@ -4,7 +4,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session as DbSession
 
 from app import errors, models
-from app.db import get_db
+from app.db import Db
 from app.ids import new_id
 from app.schemas import LoginIn, RegisterIn, SessionOut, UpdateMeIn, UserOut
 from app.security import (DUMMY_HASH, bearer_token, current_user, hash_password, hash_token, issue_session,
@@ -14,7 +14,7 @@ router = APIRouter(tags=["Auth"])
 
 
 @router.post("/auth/register", status_code=201, response_model=SessionOut)
-def register(body: RegisterIn, db: DbSession = Depends(get_db)):
+def register(body: RegisterIn, db: Db):
     if db.execute(select(models.User.id).where(models.User.email == body.email)).first():
         raise errors.conflict("EMAIL_TAKEN", "An account with this email already exists.")
     user = models.User(id=new_id("u"), full_name=body.full_name, email=body.email,
@@ -28,7 +28,7 @@ def register(body: RegisterIn, db: DbSession = Depends(get_db)):
 
 
 @router.post("/auth/login", response_model=SessionOut)
-def login(body: LoginIn, db: DbSession = Depends(get_db)):
+def login(body: LoginIn, db: Db):
     email = body.email.strip().lower()
     if not email or not body.password:
         raise errors.validation({"email": "Email and password are required."})
@@ -41,7 +41,7 @@ def login(body: LoginIn, db: DbSession = Depends(get_db)):
 
 
 @router.post("/auth/logout", status_code=204)
-def logout(token: str = Depends(bearer_token), _: models.User = Depends(current_user), db: DbSession = Depends(get_db)):
+def logout(db: Db, token: str = Depends(bearer_token), _: models.User = Depends(current_user)):
     db.execute(delete(models.Session).where(models.Session.token_hash == hash_token(token)))
     return Response(status_code=204)
 
@@ -52,7 +52,7 @@ def get_me(me: models.User = Depends(current_user)):
 
 
 @router.patch("/me", response_model=UserOut)
-def update_me(body: UpdateMeIn, me: models.User = Depends(current_user), db: DbSession = Depends(get_db)):
+def update_me(body: UpdateMeIn, db: Db, me: models.User = Depends(current_user)):
     fields = body.model_fields_set
     if not fields:
         raise errors.validation({"_": "Nothing to update."})

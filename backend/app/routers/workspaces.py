@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session as DbSession
 
 from app import errors, models
 from app.access import MAX_MEMBERS, get_access, seats_taken
-from app.db import get_db
+from app.db import Db
 from app.ids import new_id, new_invite_code
 from app.schemas import (PROJECT_ROLES, CreateWorkspaceIn, JoinWorkspaceIn, MemberOut, MyMembership,
                          UpdateMyMembershipIn, UpdateWorkspaceIn, WorkspaceOut)
@@ -38,7 +38,7 @@ def member_out(m: models.Membership, u: models.User) -> MemberOut:
 
 
 @router.get("/workspaces", response_model=list[WorkspaceOut])
-def list_workspaces(me: models.User = Depends(current_user), db: DbSession = Depends(get_db)):
+def list_workspaces(db: Db, me: models.User = Depends(current_user)):
     rows = db.execute(
         select(models.Workspace).join(models.Membership, models.Membership.workspace_id == models.Workspace.id)
         .where(models.Membership.user_id == me.id).order_by(models.Workspace.created_at)
@@ -47,7 +47,7 @@ def list_workspaces(me: models.User = Depends(current_user), db: DbSession = Dep
 
 
 @router.post("/workspaces", status_code=201, response_model=WorkspaceOut)
-def create_workspace(body: CreateWorkspaceIn, me: models.User = Depends(current_user), db: DbSession = Depends(get_db)):
+def create_workspace(body: CreateWorkspaceIn, db: Db, me: models.User = Depends(current_user)):
     if me.account_role != "student":
         raise errors.forbidden("Only students can create workspaces. Instructors join with an invite code.")
     code = new_invite_code()
@@ -64,7 +64,7 @@ def create_workspace(body: CreateWorkspaceIn, me: models.User = Depends(current_
 
 
 @router.post("/workspaces/join", response_model=WorkspaceOut)
-def join_workspace(body: JoinWorkspaceIn, me: models.User = Depends(current_user), db: DbSession = Depends(get_db)):
+def join_workspace(body: JoinWorkspaceIn, db: Db, me: models.User = Depends(current_user)):
     code = body.invite_code.strip().upper()
     if not code:
         raise errors.validation({"inviteCode": "Invite code is required."})
@@ -88,14 +88,13 @@ def join_workspace(body: JoinWorkspaceIn, me: models.User = Depends(current_user
 
 
 @router.get("/workspaces/{workspace_id}", response_model=WorkspaceOut)
-def get_workspace(workspace_id: str, me: models.User = Depends(current_user), db: DbSession = Depends(get_db)):
+def get_workspace(workspace_id: str, db: Db, me: models.User = Depends(current_user)):
     ws, _ = get_access(db, me, workspace_id)
     return workspace_out(db, ws, me)
 
 
 @router.patch("/workspaces/{workspace_id}", response_model=WorkspaceOut)
-def update_workspace(workspace_id: str, body: UpdateWorkspaceIn, me: models.User = Depends(current_user),
-                     db: DbSession = Depends(get_db)):
+def update_workspace(workspace_id: str, body: UpdateWorkspaceIn, db: Db, me: models.User = Depends(current_user)):
     ws, _ = get_access(db, me, workspace_id, write=True, lock=True)
     fields = body.model_fields_set
     if not fields:
@@ -116,7 +115,7 @@ def update_workspace(workspace_id: str, body: UpdateWorkspaceIn, me: models.User
 
 
 @router.get("/workspaces/{workspace_id}/members", response_model=list[MemberOut])
-def list_members(workspace_id: str, me: models.User = Depends(current_user), db: DbSession = Depends(get_db)):
+def list_members(workspace_id: str, db: Db, me: models.User = Depends(current_user)):
     get_access(db, me, workspace_id)
     rows = db.execute(
         select(models.Membership, models.User).join(models.User, models.User.id == models.Membership.user_id)
@@ -126,8 +125,7 @@ def list_members(workspace_id: str, me: models.User = Depends(current_user), db:
 
 
 @router.patch("/workspaces/{workspace_id}/members/me", response_model=MemberOut)
-def update_my_membership(workspace_id: str, body: UpdateMyMembershipIn, me: models.User = Depends(current_user),
-                         db: DbSession = Depends(get_db)):
+def update_my_membership(workspace_id: str, body: UpdateMyMembershipIn, db: Db, me: models.User = Depends(current_user)):
     _, membership = get_access(db, me, workspace_id, write=True)
     membership.project_role = body.project_role
     db.flush()

@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session as DbSession
 
 from app import errors, models
 from app.config import get_settings
-from app.db import get_db
+from app.db import Db
 
 
 def _prehash(password: str) -> bytes:
@@ -53,7 +53,7 @@ def bearer_token(authorization: str | None = Header(default=None)) -> str:
     return token.strip()
 
 
-def current_user(token: str = Depends(bearer_token), db: DbSession = Depends(get_db)) -> models.User:
+def current_user(db: Db, token: str = Depends(bearer_token)) -> models.User:
     row = db.execute(
         select(models.User)
         .join(models.Session, models.Session.user_id == models.User.id)

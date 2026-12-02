@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session as DbSession
 
 from app import errors, models
 from app.access import get_access, seat_member_ids
-from app.db import get_db
+from app.db import Db
 from app.ids import new_id
 from app.schemas import PeerReviewIn, PeerReviewOut, PeerReviewSummaryOut, SummaryComment, SummaryMember
 from app.security import current_user
@@ -36,8 +36,7 @@ def _out(r: models.PeerReview) -> PeerReviewOut:
 
 
 @router.post("/workspaces/{workspace_id}/peer-reviews", status_code=201, response_model=PeerReviewOut)
-def submit_review(workspace_id: str, body: PeerReviewIn, me: models.User = Depends(current_user),
-                  db: DbSession = Depends(get_db)):
+def submit_review(workspace_id: str, body: PeerReviewIn, db: Db, me: models.User = Depends(current_user)):
     ws, _ = get_access(db, me, workspace_id, write=True)
     sprint = body.sprint or ws.current_sprint
     if sprint != ws.current_sprint:
@@ -66,8 +65,7 @@ def submit_review(workspace_id: str, body: PeerReviewIn, me: models.User = Depen
 
 
 @router.get("/workspaces/{workspace_id}/peer-reviews/mine", response_model=list[PeerReviewOut])
-def list_mine(workspace_id: str, sprint: str | None = Query(default=None),
-              me: models.User = Depends(current_user), db: DbSession = Depends(get_db)):
+def list_mine(workspace_id: str, db: Db, sprint: str | None = Query(default=None), me: models.User = Depends(current_user)):
     ws, _ = get_access(db, me, workspace_id)
     rows = db.execute(select(models.PeerReview).where(
         models.PeerReview.workspace_id == workspace_id, models.PeerReview.sprint == _sprint_param(sprint, ws),
@@ -76,8 +74,7 @@ def list_mine(workspace_id: str, sprint: str | None = Query(default=None),
 
 
 @router.get("/workspaces/{workspace_id}/peer-reviews/summary", response_model=PeerReviewSummaryOut)
-def summary(workspace_id: str, sprint: str | None = Query(default=None),
-            me: models.User = Depends(current_user), db: DbSession = Depends(get_db)):
+def summary(workspace_id: str, db: Db, sprint: str | None = Query(default=None), me: models.User = Depends(current_user)):
     ws, membership = get_access(db, me, workspace_id)
     label = _sprint_param(sprint, ws)
     reviews = list(db.execute(select(models.PeerReview).where(
