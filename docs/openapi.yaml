@@ -16,8 +16,8 @@ info:
       * Errors always use the `Error` schema below.
     Human-readable rules and rationale: see docs/API_CONTRACT.md.
 servers:
-  - url: http://localhost:8080/api/v1
-    description: Local development backend
+  - url: /api/v1
+    description: Same origin as the frontend (Caddy proxies /api)
 
 security:
   - bearerAuth: []
