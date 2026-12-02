@@ -117,3 +117,27 @@ def test_long_multibyte_password_does_not_crash(client):
     # Passwords differing only after byte 72 must not be treated as equal.
     other = "пароль" * 19 + "ПАРОЛЬ"
     assert client.post("/api/v1/auth/login", json={"email": "long@uni.kz", "password": other}).status_code == 401
+
+
+def test_concurrent_duplicate_registration_is_409_not_500(app, monkeypatch):
+    import threading
+    import time
+
+    from fastapi.testclient import TestClient
+
+    from app.routers import auth as auth_router
+
+    real_hash = auth_router.hash_password
+    monkeypatch.setattr(auth_router, "hash_password", lambda pw: (time.sleep(0.3), real_hash(pw))[1])
+    codes, barrier = [], threading.Barrier(2)
+
+    def worker():
+        c = TestClient(app, raise_server_exceptions=False)
+        barrier.wait()
+        codes.append(c.post("/api/v1/auth/register", json={
+            "fullName": "Twin", "email": "twin@uni.kz", "password": "password123", "accountRole": "student"}).status_code)
+
+    threads = [threading.Thread(target=worker) for _ in range(2)]
+    for t in threads: t.start()
+    for t in threads: t.join()
+    assert sorted(codes) == [201, 409]

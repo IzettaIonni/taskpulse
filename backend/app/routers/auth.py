@@ -1,6 +1,7 @@
 """/auth/* and /me."""
 from fastapi import APIRouter, Depends, Response
 from sqlalchemy import delete, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session as DbSession
 
 from app import errors, models
@@ -15,12 +16,17 @@ router = APIRouter(tags=["Auth"])
 
 @router.post("/auth/register", status_code=201, response_model=SessionOut)
 def register(body: RegisterIn, db: Db):
+    taken = errors.conflict("EMAIL_TAKEN", "An account with this email already exists.")
     if db.execute(select(models.User.id).where(models.User.email == body.email)).first():
-        raise errors.conflict("EMAIL_TAKEN", "An account with this email already exists.")
+        raise taken
     user = models.User(id=new_id("u"), full_name=body.full_name, email=body.email,
                        password_hash=hash_password(body.password), account_role=body.account_role, email_reminders=True)
-    db.add(user)
-    db.flush()
+    try:
+        with db.begin_nested():  # a simultaneous registration with the same email hits the unique constraint
+            db.add(user)
+            db.flush()
+    except IntegrityError:
+        raise taken from None
     token = issue_session(db, user)
     db.flush()
     db.refresh(user)
