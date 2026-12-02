@@ -20,6 +20,13 @@ window.TASKPULSE_CONFIG = (function () {
     }
   };
 
+  // Deployment overrides (js/runtime-config.js), then URL parameters (highest priority).
+  const runtime = window.TASKPULSE_RUNTIME;
+  if (runtime && typeof runtime === 'object') {
+    if (runtime.apiMode === 'http' || runtime.apiMode === 'mock') config.apiMode = runtime.apiMode;
+    if (typeof runtime.apiBaseUrl === 'string' && runtime.apiBaseUrl) config.apiBaseUrl = runtime.apiBaseUrl;
+  }
+
   try {
     const params = new URLSearchParams(window.location.search);
     if (params.get('api') === 'http' || params.get('api') === 'mock') config.apiMode = params.get('api');
