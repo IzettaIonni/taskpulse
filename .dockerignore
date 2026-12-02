@@ -1,0 +1,8 @@
+.git
+.superpowers
+e2e
+legacy
+**/__pycache__
+**/.pytest_cache
+backend/tests
+deploy/.env

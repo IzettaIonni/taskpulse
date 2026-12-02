@@ -80,3 +80,36 @@ def test_failed_send_is_retried_later(client, monkeypatch):
     sent = []
     monkeypatch.setattr(reminders, "send_email", lambda s, to, subj, body: sent.append(to))
     assert run() == 1 and sent == [dev["email"]]
+
+
+def test_scheduler_starts_with_the_app_and_stops_on_shutdown(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from app.config import Settings
+    from app.main import create_app
+
+    started = []
+    real_start = reminders.start_scheduler
+
+    def spy(settings):
+        sched = real_start(settings)
+        started.append(sched)
+        return sched
+
+    monkeypatch.setattr(reminders, "start_scheduler", spy)
+    settings = Settings(reminders_enabled=True, reminder_interval_minutes=60, database_url=get_settings().database_url)
+    with TestClient(create_app(settings)):
+        assert len(started) == 1
+        assert started[0].running and started[0].get_job("deadline-reminders") is not None
+    assert not started[0].running
+
+
+def test_scheduler_disabled_by_setting(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from app.config import Settings
+    from app.main import create_app
+
+    monkeypatch.setattr(reminders, "start_scheduler", lambda s: pytest.fail("scheduler must not start"))
+    with TestClient(create_app(Settings(reminders_enabled=False, database_url=get_settings().database_url))):
+        pass

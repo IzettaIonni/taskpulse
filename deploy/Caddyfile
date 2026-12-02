@@ -1,0 +1,20 @@
+# HTTPS certificates are obtained automatically for {$DOMAIN} (its DNS A-record must point at this server).
+{$DOMAIN} {
+	encode zstd gzip
+
+	handle /api/* {
+		reverse_proxy api:8000
+	}
+
+	# Switch the static frontend from the in-browser mock to the real API (same origin, no CORS).
+	handle /js/runtime-config.js {
+		header Content-Type "application/javascript; charset=utf-8"
+		header Cache-Control "no-store"
+		respond "window.TASKPULSE_RUNTIME = { apiMode: 'http', apiBaseUrl: '/api/v1' };" 200
+	}
+
+	handle {
+		root * /srv
+		file_server
+	}
+}
