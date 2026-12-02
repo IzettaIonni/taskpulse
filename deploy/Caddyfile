@@ -2,6 +2,10 @@
 {$DOMAIN} {
 	encode zstd gzip
 
+	# Defence in depth: the page may only call its own origin (fonts/Tailwind/Swagger assets are scripts and styles,
+	# which this directive does not restrict).
+	header Content-Security-Policy "connect-src 'self'"
+
 	handle /api/* {
 		reverse_proxy api:8000
 	}
