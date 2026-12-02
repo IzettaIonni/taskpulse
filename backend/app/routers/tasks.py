@@ -43,6 +43,8 @@ def _apply_raci(t: models.Task, raci: Raci) -> None:
 
 
 def _get_task(db: DbSession, workspace_id: str, task_id: str) -> models.Task:
+    if "\x00" in task_id:
+        raise errors.not_found("Task")
     task = db.execute(select(models.Task).where(models.Task.id == task_id, models.Task.workspace_id == workspace_id)
                       ).scalar_one_or_none()
     if task is None:

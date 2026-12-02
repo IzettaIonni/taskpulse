@@ -49,3 +49,27 @@ def test_unhandled_exception_is_internal_error(app, client):
     assert res.status_code == 500
     assert res.json()["error"]["code"] == "INTERNAL_ERROR"
     assert "Traceback" not in res.text and "secret internals" not in res.text
+
+
+def test_non_utf8_body_is_contract_422(app, client):
+    class Echo(BaseModel):
+        name: str
+
+    @app.post("/api/v1/_test/echo2")
+    def echo(payload: Echo):
+        return payload
+
+    res = client.post("/api/v1/_test/echo2", content=b"\xff\xfe\x00", headers={"Content-Type": "application/json"})
+    assert res.status_code == 422 and res.json()["error"]["code"] == "VALIDATION_ERROR"
+
+
+def test_nul_characters_never_reach_the_database(client):
+    from tests.conftest import auth, create_ws, register
+    token, _ = register(client)
+    ws = create_ws(client, token)
+    res = client.post("/api/v1/workspaces", headers=auth(token), json={"name": "Te\u0000am", "courseCode": "X", "projectRole": "PM"})
+    assert res.status_code == 422 and "name" in res.json()["error"]["details"]
+    assert client.get("/api/v1/workspaces/ws%00x", headers=auth(token)).status_code == 404
+    assert client.patch(f"/api/v1/workspaces/{ws['id']}/tasks/t%00x", headers=auth(token), json={"title": "x"}).status_code == 404
+    res = client.get(f"/api/v1/workspaces/{ws['id']}/peer-reviews/summary", headers=auth(token), params={"sprint": "S\u00001"})
+    assert res.status_code == 200

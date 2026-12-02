@@ -10,6 +10,8 @@ MAX_MEMBERS = 6
 def get_access(db: DbSession, user: models.User, workspace_id: str, *, write: bool = False,
                lock: bool = False) -> tuple[models.Workspace, models.Membership]:
     """Non-members get 404 (not 403) so they can't probe which workspaces exist; observers are read-only."""
+    if "\x00" in workspace_id:  # cannot exist; PostgreSQL would reject the query
+        raise errors.not_found("Workspace")
     q = select(models.Workspace).where(models.Workspace.id == workspace_id)
     ws = db.execute(q.with_for_update() if lock else q).scalar_one_or_none()
     membership = ws and db.get(models.Membership, (ws.id, user.id))

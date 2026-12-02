@@ -1,4 +1,5 @@
 """Passwords (bcrypt) and opaque bearer sessions (only sha256(token) is stored)."""
+import base64
 import hashlib
 import secrets
 from datetime import datetime, timedelta, timezone
@@ -13,12 +14,18 @@ from app.config import get_settings
 from app.db import get_db
 
 
+def _prehash(password: str) -> bytes:
+    """bcrypt only reads the first 72 bytes (and bcrypt>=5 refuses longer input). The contract allows 128 characters,
+    i.e. up to ~512 UTF-8 bytes, so hash first: base64(sha256) is 44 bytes and keeps every character significant."""
+    return base64.b64encode(hashlib.sha256(password.encode()).digest())
+
+
 def hash_password(password: str) -> str:
-    return bcrypt.hashpw(password.encode(), bcrypt.gensalt(rounds=get_settings().bcrypt_rounds)).decode()
+    return bcrypt.hashpw(_prehash(password), bcrypt.gensalt(rounds=get_settings().bcrypt_rounds)).decode()
 
 
 def verify_password(password: str, hashed: str) -> bool:
-    return bcrypt.checkpw(password.encode(), hashed.encode())
+    return bcrypt.checkpw(_prehash(password), hashed.encode())
 
 
 # Compared against when the email is unknown, so response time doesn't reveal which emails exist.

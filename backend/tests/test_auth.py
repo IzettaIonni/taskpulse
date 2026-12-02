@@ -108,3 +108,12 @@ def test_token_is_not_stored_in_plain_text(client, db_engine):
     with db_engine.connect() as conn:
         stored = conn.execute(text("SELECT token_hash FROM sessions")).scalars().all()
     assert token not in stored
+
+
+def test_long_multibyte_password_does_not_crash(client):
+    password = "пароль" * 20  # 120 characters, 240 bytes in UTF-8 (bcrypt itself caps input at 72 bytes)
+    _, user = register(client, email="long@uni.kz", password=password)
+    assert client.post("/api/v1/auth/login", json={"email": "long@uni.kz", "password": password}).status_code == 200
+    # Passwords differing only after byte 72 must not be treated as equal.
+    other = "пароль" * 19 + "ПАРОЛЬ"
+    assert client.post("/api/v1/auth/login", json={"email": "long@uni.kz", "password": other}).status_code == 401

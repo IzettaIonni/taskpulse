@@ -8,8 +8,24 @@ from pydantic.alias_generators import to_camel
 EMAIL_RE = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
 
 
+def _has_nul(value) -> bool:
+    if isinstance(value, str):
+        return "\x00" in value
+    if isinstance(value, (list, tuple)):
+        return any(_has_nul(v) for v in value)
+    return False
+
+
 class CamelModel(BaseModel):
     model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True, from_attributes=True)
+
+    @field_validator("*", mode="before", check_fields=False)
+    @classmethod
+    def _no_nul(cls, v):
+        """PostgreSQL text cannot store NUL; reject it as invalid input instead of failing in the database."""
+        if _has_nul(v):
+            raise ValueError("Text must not contain NUL characters.")
+        return v
 
 
 def _full_name(v: str) -> str:

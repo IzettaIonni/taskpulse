@@ -1,14 +1,27 @@
 """Application factory."""
 from contextlib import asynccontextmanager
+from pathlib import Path
+
+import yaml
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.openapi.docs import get_swagger_ui_html
 
 from app.config import Settings, get_settings
 from app.errors import install_error_handlers
 from app.routers import auth, peer_reviews, tasks, workspaces
 
 API_PREFIX = "/api/v1"
+BACKEND_DIR = Path(__file__).resolve().parent.parent
+
+
+def load_contract(path: str) -> dict:
+    """docs/openapi.yaml is the source of truth; the API serves it instead of a code-generated schema."""
+    p = Path(path)
+    if not p.is_absolute():
+        p = BACKEND_DIR / p
+    return yaml.safe_load(p.read_text(encoding="utf-8"))
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -37,6 +50,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(workspaces.router, prefix=API_PREFIX)
     app.include_router(tasks.router, prefix=API_PREFIX)
     app.include_router(peer_reviews.router, prefix=API_PREFIX)
+
+    contract = load_contract(settings.contract_path)
+
+    @app.get(f"{API_PREFIX}/openapi.json", include_in_schema=False)
+    def openapi_json():
+        return contract
+
+    @app.get(f"{API_PREFIX}/docs", include_in_schema=False)
+    def swagger_ui():
+        return get_swagger_ui_html(openapi_url=f"{API_PREFIX}/openapi.json", title="TaskPulse API — contract")
     return app
 
 

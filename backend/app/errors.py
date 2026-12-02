@@ -81,6 +81,9 @@ def install_error_handlers(app: FastAPI) -> None:
     async def _http_error(_: Request, exc: StarletteHTTPException):
         if exc.status_code == 404:
             return JSONResponse(error_body("NOT_FOUND", "Resource not found."), status_code=404)
+        if exc.status_code == 400:  # unparsable body (e.g. not UTF-8): the contract reports invalid input as 422
+            return JSONResponse(error_body("VALIDATION_ERROR", "Request body is not valid JSON.",
+                                           {"_": "Request body is not valid JSON."}), status_code=422)
         if exc.status_code == 405:
             return JSONResponse(error_body("NOT_FOUND", "This method is not supported here."), status_code=405)
         return JSONResponse(error_body("INTERNAL_ERROR" if exc.status_code >= 500 else "VALIDATION_ERROR", str(exc.detail)), status_code=exc.status_code)

@@ -26,7 +26,7 @@ def _avg(values: list[float]) -> float | None:
 
 
 def _sprint_param(sprint: str | None, ws: models.Workspace) -> str:
-    return (sprint or "").strip() or ws.current_sprint
+    return (sprint or "").replace("\x00", "").strip() or ws.current_sprint
 
 
 def _out(r: models.PeerReview) -> PeerReviewOut:
@@ -66,7 +66,7 @@ def submit_review(workspace_id: str, body: PeerReviewIn, me: models.User = Depen
 
 
 @router.get("/workspaces/{workspace_id}/peer-reviews/mine", response_model=list[PeerReviewOut])
-def list_mine(workspace_id: str, sprint: str | None = Query(default=None, max_length=40),
+def list_mine(workspace_id: str, sprint: str | None = Query(default=None),
               me: models.User = Depends(current_user), db: DbSession = Depends(get_db)):
     ws, _ = get_access(db, me, workspace_id)
     rows = db.execute(select(models.PeerReview).where(
@@ -76,7 +76,7 @@ def list_mine(workspace_id: str, sprint: str | None = Query(default=None, max_le
 
 
 @router.get("/workspaces/{workspace_id}/peer-reviews/summary", response_model=PeerReviewSummaryOut)
-def summary(workspace_id: str, sprint: str | None = Query(default=None, max_length=40),
+def summary(workspace_id: str, sprint: str | None = Query(default=None),
             me: models.User = Depends(current_user), db: DbSession = Depends(get_db)):
     ws, membership = get_access(db, me, workspace_id)
     label = _sprint_param(sprint, ws)

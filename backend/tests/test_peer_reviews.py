@@ -105,3 +105,12 @@ def test_summary_for_past_sprint_via_query(client):
     assert past["sprint"] == "Sprint 1" and {m["userId"]: m["reviewCount"] for m in past["members"]}[b["id"]] == 1
     assert len(client.get(f"{base}/mine", headers=auth(a_t), params={"sprint": "Sprint 1"}).json()) == 1
     assert client.get(f"{base}/mine", headers=auth(a_t)).json() == []
+
+
+def test_unknown_or_long_sprint_query_returns_empty_not_error(client):
+    ws, ((a_t, _), _) = team(client, size=2)
+    base = f"/api/v1/workspaces/{ws['id']}/peer-reviews"
+    long = "x" * 41
+    assert client.get(f"{base}/mine", headers=auth(a_t), params={"sprint": long}).json() == []
+    res = client.get(f"{base}/summary", headers=auth(a_t), params={"sprint": long})
+    assert res.status_code == 200 and all(m["reviewCount"] == 0 for m in res.json()["members"])
