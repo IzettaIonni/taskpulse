@@ -39,6 +39,8 @@ TARGET=http node e2e/run.js          # те же e2e против FastAPI (по�
 
 `deploy/`: Docker Compose (PostgreSQL + API + Caddy с автоматическим HTTPS). Caddy отдаёт фронтенд и проксирует `/api`, а через `js/runtime-config.js` переключает фронтенд на настоящий API. Настройки — в `deploy/.env` (шаблон `deploy/.env.example`).
 
+На VPS сайт работает по адресу https://taskpulse.izettaioni.fvds.ru. HTTPS делает общий Caddy сервера (`/home/deploy/edge`), у каждого проекта свой поддомен. Caddy из `deploy/` слушает обычный HTTP (`DOMAIN=:80`) в Docker-сети `edge` под именем `taskpulse`.
+
 ## Структура
 
 ```

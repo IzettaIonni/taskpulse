@@ -1,4 +1,6 @@
 # TaskPulse on a VPS:   cp deploy/.env.example deploy/.env  (edit)  →  docker compose -f deploy/docker-compose.yml up -d --build
+# HTTPS is terminated by the shared "edge" Caddy on the VPS; this Caddy serves plain HTTP inside the external
+# docker network "edge" under the name "taskpulse" (create it once: docker network create edge).
 name: taskpulse
 
 services:
@@ -33,9 +35,6 @@ services:
   caddy:
     image: caddy:2-alpine
     restart: unless-stopped
-    ports:
-      - "80:80"
-      - "443:443"
     environment:
       DOMAIN: ${DOMAIN:?set DOMAIN in deploy/.env}
     volumes:
@@ -46,8 +45,17 @@ services:
       - ../js:/srv/js:ro
       - caddy_data:/data
       - caddy_config:/config
+    networks:
+      default:
+      edge:
+        aliases:
+          - taskpulse
     depends_on:
       - api
+
+networks:
+  edge:
+    external: true
 
 volumes:
   pgdata:
