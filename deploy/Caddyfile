@@ -1,4 +1,4 @@
-# On the VPS {$DOMAIN} is ":80": plain HTTP behind the shared edge Caddy, which handles HTTPS for taskpulse.izettaioni.fvds.ru.
+# On the VPS {$DOMAIN} is ":80": plain HTTP behind the shared edge Caddy, which serves taskpulse.izettaioni.fvds.ru.
 {$DOMAIN} {
 	encode zstd gzip
 
