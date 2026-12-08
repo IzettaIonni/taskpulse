@@ -2,7 +2,7 @@
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, Response
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session as DbSession
 
 from app import errors, models
@@ -25,6 +25,23 @@ def validate_raci(raci: Raci, seat_ids: set[str]) -> None:
         raise errors.validation({"raci": "Consulted/Informed must be team members of this workspace."})
     if len(set(raci.consulted_ids)) != len(raci.consulted_ids) or len(set(raci.informed_ids)) != len(raci.informed_ids):
         raise errors.validation({"raci": "Duplicate people in Consulted/Informed."})
+
+
+COLUMN_LABELS = {"todo": "To Do", "in_progress": "In Progress", "review": "Review", "done": "Done"}
+
+
+def check_wip_limit(db: DbSession, ws: models.Workspace, status: str) -> None:
+    """Refuses a task *entering* a column that is at its limit (callers skip moves within the column).
+    The workspace row is locked by the caller, so two simultaneous moves can't both take the last slot."""
+    limit = (ws.wip_limits or {}).get(status)
+    if not limit:
+        return
+    count = db.execute(select(func.count()).select_from(models.Task)
+                       .where(models.Task.workspace_id == ws.id, models.Task.status == status)).scalar_one()
+    if count >= limit:
+        raise errors.conflict("WIP_LIMIT_REACHED",
+                              f"{COLUMN_LABELS[status]} is at its WIP limit ({limit}). "
+                              "Finish or move a task out of it first.")
 
 
 def task_out(t: models.Task) -> TaskOut:
@@ -62,8 +79,9 @@ def list_tasks(workspace_id: str, db: Db, me: models.User = Depends(current_user
 
 @router.post("/workspaces/{workspace_id}/tasks", status_code=201, response_model=TaskOut)
 def create_task(workspace_id: str, body: TaskIn, db: Db, me: models.User = Depends(current_user)):
-    get_access(db, me, workspace_id, write=True)
+    ws, _ = get_access(db, me, workspace_id, write=True, lock=True)
     validate_raci(body.raci, seat_member_ids(db, workspace_id))
+    check_wip_limit(db, ws, body.status)
     now = datetime.now(timezone.utc)
     task = models.Task(id=new_id("t"), workspace_id=workspace_id, title=body.title, description=body.description,
                        status=body.status, priority=body.priority, due_date=body.due_date, created_by=me.id,
@@ -76,7 +94,8 @@ def create_task(workspace_id: str, body: TaskIn, db: Db, me: models.User = Depen
 
 @router.patch("/workspaces/{workspace_id}/tasks/{task_id}", response_model=TaskOut)
 def update_task(workspace_id: str, task_id: str, body: TaskPatch, db: Db, me: models.User = Depends(current_user)):
-    get_access(db, me, workspace_id, write=True)
+    # Lock the workspace only when the column may change: that is when WIP limits are checked.
+    ws, _ = get_access(db, me, workspace_id, write=True, lock="status" in body.model_fields_set)
     task = _get_task(db, workspace_id, task_id)
     fields = body.model_fields_set
     if not fields:
@@ -91,6 +110,8 @@ def update_task(workspace_id: str, task_id: str, body: TaskPatch, db: Db, me: mo
         if attr in fields:
             setattr(task, attr, getattr(body, attr))
     now = datetime.now(timezone.utc)
+    if "status" in fields and body.status != task.status:
+        check_wip_limit(db, ws, body.status)
     if "status" in fields:
         was_done = task.status == "done"
         task.status = body.status

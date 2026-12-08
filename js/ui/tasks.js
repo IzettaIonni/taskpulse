@@ -9,6 +9,8 @@ async function moveTask(taskId, newStatus, { undoable = true } = {}) {
   if (isReadOnly()) { showToast('Read-only: instructors cannot move tasks.', 'warning'); return; }
   const task = store.tasks.find(t => t.id === taskId);
   if (!task || task.status === newStatus) return;
+  const blocked = wipBlock(newStatus);
+  if (blocked) { showToast(blocked, 'warning'); render(); return; } // render() resets the phone column select
   const previous = task.status;
   task.status = newStatus;            // optimistic update
   render();

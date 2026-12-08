@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: TaskPulse API
-  version: 1.1.0
+  version: 1.2.0
   description: |
     REST contract between the TaskPulse web frontend and its backend.
     Scope = Project Charter MVP: 5 Must features (Auth & Profiles, Group Workspace,
@@ -175,7 +175,7 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
     patch:
       tags: [Workspaces]
-      summary: Rename or change the current sprint (owner/member only)
+      summary: Rename, change the current sprint or set WIP limits (owner/member only)
       requestBody:
         required: true
         content:
@@ -269,6 +269,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/ValidationError' }
 
   /workspaces/{workspaceId}/tasks/{taskId}:
@@ -281,6 +282,7 @@ paths:
       description: |
         Send only changed fields. Moving a card between columns = `{ "status": "review" }`.
         If `raci` is sent it is replaced as a whole.
+        Entering a column that is at its WIP limit → 409 WIP_LIMIT_REACHED (v1.2).
       requestBody:
         required: true
         content:
@@ -295,6 +297,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/ValidationError' }
     delete:
       tags: [Tasks]
@@ -412,7 +415,7 @@ components:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
     Conflict:
-      description: State conflict (EMAIL_TAKEN, WORKSPACE_FULL, ALREADY_REVIEWED)
+      description: State conflict (EMAIL_TAKEN, WORKSPACE_FULL, ALREADY_REVIEWED, WIP_LIMIT_REACHED)
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
@@ -442,6 +445,7 @@ components:
                 - ALREADY_REVIEWED
                 - SELF_REVIEW
                 - SPRINT_CLOSED
+                - WIP_LIMIT_REACHED
                 - INTERNAL_ERROR
             message:
               type: string
@@ -517,7 +521,7 @@ components:
 
     Workspace:
       type: object
-      required: [id, name, courseCode, inviteCode, currentSprint, sprints, ownerId, memberCount, maxMembers, createdAt, myMembership]
+      required: [id, name, courseCode, inviteCode, currentSprint, sprints, ownerId, memberCount, maxMembers, wipLimits, createdAt, myMembership]
       properties:
         id: { type: string }
         name: { type: string }
@@ -532,6 +536,7 @@ components:
         ownerId: { type: string }
         memberCount: { type: integer, description: Seats taken (owner + members; observers excluded) }
         maxMembers: { type: integer, example: 6 }
+        wipLimits: { $ref: '#/components/schemas/WipLimits' }
         createdAt: { type: string, format: date-time }
         myMembership:
           type: object
@@ -557,6 +562,22 @@ components:
         name: { type: string, minLength: 2, maxLength: 80 }
         courseCode: { type: string, minLength: 1, maxLength: 20 }
         currentSprint: { type: string, minLength: 1, maxLength: 40 }
+        wipLimits:
+          allOf: [ { $ref: '#/components/schemas/WipLimits' } ]
+          description: 'Only the columns present change; null removes that column''s limit. Since v1.2.'
+
+    WipLimits:
+      type: object
+      additionalProperties: false
+      description: |
+        Work-in-progress limit per column; keys are status ids, null = no limit. `done` is never limited.
+        A task may not *enter* a column that already holds `limit` tasks (409 WIP_LIMIT_REACHED);
+        moving within or out of a column is always allowed. Lowering a limit below the current count is allowed.
+        Since v1.2.
+      properties:
+        todo: { type: integer, minimum: 1, maximum: 50, nullable: true }
+        in_progress: { type: integer, minimum: 1, maximum: 50, nullable: true }
+        review: { type: integer, minimum: 1, maximum: 50, nullable: true }
 
     JoinWorkspaceInput:
       type: object

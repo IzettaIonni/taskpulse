@@ -46,6 +46,17 @@ function saveUiPrefs() {
 function isReadOnly() {
   return !!(store.workspace && store.workspace.myMembership.memberRole === 'observer');
 }
+/** WIP limit of a column, or null (contract v1.2; older backends send no wipLimits). */
+function wipLimit(status) {
+  const limits = store.workspace && store.workspace.wipLimits;
+  return (limits && limits[status]) || null;
+}
+/** Message for a move into a full column, or null when the card may enter. */
+function wipBlock(status) {
+  const limit = wipLimit(status);
+  if (!limit || store.tasks.filter(t => t.status === status).length < limit) return null;
+  return `${columnLabel(status)} is at its WIP limit (${limit}). Finish or move a task out of it first.`;
+}
 function seatMembers() { return store.members.filter(m => m.memberRole !== 'observer'); }
 function memberById(id) { return store.members.find(m => m.userId === id) || null; }
 function memberName(id) { const m = memberById(id); return m ? m.fullName : 'Unknown'; }

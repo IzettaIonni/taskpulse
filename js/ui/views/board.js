@@ -222,8 +222,11 @@ function renderKanbanView() {
       <div class="board-strip md:grid md:grid-cols-2 xl:grid-cols-4 gap-4 items-start">
         ${COLUMNS.map((col, colIdx) => {
           const colTasks = sortTasks(filtered.filter(t => t.status === col.id));
+          const limit = wipLimit(col.id);
+          const inCol = store.tasks.filter(t => t.status === col.id).length; // the limit counts every card, not just filtered ones
+          const full = !!limit && inCol >= limit;
           return `
-            <section id="col-${col.id}" class="kanban-col bg-slate-100/80 rounded-2xl border-2 border-slate-200/80 p-3 flex flex-col gap-3" aria-label="${col.label}"
+            <section id="col-${col.id}" data-full="${full}" class="kanban-col rounded-2xl border-2 p-3 flex flex-col gap-3 ${full ? 'bg-amber-50 border-amber-300' : 'bg-slate-100/80 border-slate-200/80'}" aria-label="${col.label}"
                 ${readOnly ? '' : `ondragover="event.preventDefault(); this.classList.add('drag-over');"
                 ondragleave="this.classList.remove('drag-over');"
                 ondrop="event.preventDefault(); this.classList.remove('drag-over'); if (ui.draggedTaskId) { moveTask(ui.draggedTaskId, ${js(col.id)}); ui.draggedTaskId = null; }"`}>
@@ -231,7 +234,9 @@ function renderKanbanView() {
                 <div class="flex items-center gap-2">
                   <span class="w-2.5 h-2.5 rounded-full ${col.accent}"></span>
                   <h3 class="text-sm font-bold text-slate-800">${col.label}</h3>
-                  <span class="px-2 py-0.5 rounded-full bg-white border border-slate-200 text-xs font-bold text-slate-600">${colTasks.length}</span>
+                  ${limit
+                    ? `<span data-wip title="WIP limit: ${limit}${full ? ' — full' : ''}" class="px-2 py-0.5 rounded-full border text-xs font-bold ${full ? 'bg-amber-700 text-white border-amber-800' : 'bg-white border-slate-200 text-slate-600'}">${inCol}/${limit}</span>${full ? '<span class="text-[10px] font-bold uppercase text-amber-800">Full</span>' : ''}`
+                    : `<span class="px-2 py-0.5 rounded-full bg-white border border-slate-200 text-xs font-bold text-slate-600">${colTasks.length}</span>`}
                 </div>
                 ${!readOnly ? `<button type="button" onclick="openTaskModal(null, ${js(col.id)})" aria-label="Add task to ${col.label}" class="p-1 rounded-lg text-slate-500 hover:text-indigo-600 hover:bg-white">${Icons.plus}</button>` : ''}
               </div>

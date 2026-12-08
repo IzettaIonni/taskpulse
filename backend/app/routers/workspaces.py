@@ -7,8 +7,8 @@ from app import errors, models
 from app.access import MAX_MEMBERS, get_access, seats_taken
 from app.db import Db
 from app.ids import new_id, new_invite_code
-from app.schemas import (PROJECT_ROLES, CreateWorkspaceIn, JoinWorkspaceIn, MemberOut, MyMembership,
-                         UpdateMyMembershipIn, UpdateWorkspaceIn, WorkspaceOut)
+from app.schemas import (PROJECT_ROLES, WIP_COLUMNS, CreateWorkspaceIn, JoinWorkspaceIn, MemberOut, MyMembership,
+                         UpdateMyMembershipIn, UpdateWorkspaceIn, WipLimits, WorkspaceOut)
 from app.security import current_user
 
 router = APIRouter(tags=["Workspaces"])
@@ -27,6 +27,7 @@ def workspace_out(db: DbSession, ws: models.Workspace, user: models.User) -> Wor
         id=ws.id, name=ws.name, course_code=ws.course_code, invite_code=ws.invite_code,
         current_sprint=ws.current_sprint, sprints=sprints_of(ws), owner_id=ws.owner_id,
         member_count=seats_taken(db, ws.id), max_members=MAX_MEMBERS, created_at=ws.created_at,
+        wip_limits=WipLimits(**{c: (ws.wip_limits or {}).get(c) for c in WIP_COLUMNS}),
         my_membership=MyMembership(member_role=mine.member_role if mine else "observer",
                                    project_role=mine.project_role if mine else None),
     )
@@ -99,13 +100,24 @@ def update_workspace(workspace_id: str, body: UpdateWorkspaceIn, db: Db, me: mod
     fields = body.model_fields_set
     if not fields:
         raise errors.validation({"_": "Nothing to update."})
-    for attr, key in (("name", "name"), ("course_code", "courseCode"), ("current_sprint", "currentSprint")):
+    for attr, key in (("name", "name"), ("course_code", "courseCode"), ("current_sprint", "currentSprint"),
+                      ("wip_limits", "wipLimits")):
         if attr in fields and getattr(body, attr) is None:
             raise errors.validation({key: "This field cannot be null."})
     if "name" in fields:
         ws.name = body.name
     if "course_code" in fields:
         ws.course_code = body.course_code
+    if "wip_limits" in fields:
+        # Only the columns named in the request change; null removes that column's limit.
+        limits = dict(ws.wip_limits or {})
+        for col in body.wip_limits.model_fields_set:
+            value = getattr(body.wip_limits, col)
+            if value is None:
+                limits.pop(col, None)
+            else:
+                limits[col] = value
+        ws.wip_limits = limits
     if "current_sprint" in fields and body.current_sprint != ws.current_sprint:
         history = [s for s in sprints_of(ws) if s != body.current_sprint]  # a re-opened label moves to the end
         ws.sprints = history + [body.current_sprint]

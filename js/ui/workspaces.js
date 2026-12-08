@@ -162,6 +162,16 @@ function openRosterModal() {
             </div>
           </div>
           <p class="text-[11px] text-slate-500">Peer reviews are collected per sprint. Starting a new sprint (e.g., “Sprint 2”) opens a new review round and closes the current one; its results stay viewable.</p>
+          <fieldset>
+            <legend class="block text-xs font-semibold text-slate-700 mb-1">WIP limits <span class="font-normal text-slate-500">— max cards per column, empty = no limit</span></legend>
+            <div class="grid grid-cols-3 gap-3">
+              ${COLUMNS.filter(c => c.id !== 'done').map(c => `
+                <div>
+                  <label class="block text-[11px] text-slate-600 mb-1" for="ws-wip-${c.id}">${c.label}</label>
+                  <input id="ws-wip-${c.id}" name="wip-${c.id}" type="number" min="1" max="50" step="1" inputmode="numeric" value="${(ws.wipLimits && ws.wipLimits[c.id]) || ''}" class="${inputCls}" />
+                </div>`).join('')}
+            </div>
+          </fieldset>
           ${errorBox()}
           ${modalFooter('Save Settings')}
         </form>
@@ -175,13 +185,23 @@ function openRosterModal() {
     const f = e.target;
     const name = formControl(f, 'name').value.trim();
     const sprint = formControl(f, 'currentSprint').value.trim();
+    const wipCols = COLUMNS.filter(c => c.id !== 'done').map(c => c.id);
+    const wipRaw = Object.fromEntries(wipCols.map(id => [id, formControl(f, `wip-${id}`).value.trim()]));
+    const wipOk = (v) => v === '' || (/^\d+$/.test(v) && +v >= 1 && +v <= 50);
     if (!validateForm(f, [
       ['name', lenBetween(name, 2, 80), 'Workspace name must be 2–80 characters.'],
-      ['currentSprint', lenBetween(sprint, 1, 40), 'Enter the sprint label, e.g. “Sprint 2”.']
+      ['currentSprint', lenBetween(sprint, 1, 40), 'Enter the sprint label, e.g. “Sprint 2”.'],
+      ...wipCols.map(id => [`wip-${id}`, wipOk(wipRaw[id]), 'A WIP limit is a whole number 1–50, or empty for none.'])
     ])) return;
     const patch = {};
     if (name !== ws.name) patch.name = name;
     if (sprint !== ws.currentSprint) patch.currentSprint = sprint;
+    const wipChanges = {};
+    for (const id of wipCols) {
+      const next = wipRaw[id] === '' ? null : +wipRaw[id];
+      if (next !== ((ws.wipLimits && ws.wipLimits[id]) || null)) wipChanges[id] = next;
+    }
+    if (Object.keys(wipChanges).length) patch.wipLimits = wipChanges;
     if (Object.keys(patch).length === 0) { closeModal(); return; }
     await withButton(f.querySelector('button[type="submit"]'), async () => {
       try {

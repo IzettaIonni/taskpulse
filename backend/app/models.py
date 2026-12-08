@@ -5,6 +5,7 @@ from sqlalchemy import (
     ARRAY, Boolean, CheckConstraint, Date, DateTime, ForeignKey, Index, SmallInteger, Text,
     UniqueConstraint, func,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -48,6 +49,8 @@ class Workspace(Base):
     current_sprint: Mapped[str] = mapped_column(Text, nullable=False)
     sprints: Mapped[list[str]] = mapped_column(ARRAY(Text), nullable=False)  # history, last == current_sprint
     owner_id: Mapped[str] = mapped_column(Text, ForeignKey("users.id"), nullable=False)
+    # {"todo"|"in_progress"|"review": int 1–50}; a missing key means no limit. "done" is never limited.
+    wip_limits: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default="{}", default=dict)
     created_at: Mapped[datetime] = _ts()
 
 

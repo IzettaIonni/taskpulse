@@ -132,6 +132,26 @@ class MyMembership(CamelModel):
     project_role: str | None
 
 
+WIP_COLUMNS = ("todo", "in_progress", "review")  # "done" is never limited
+
+
+class WipLimits(BaseModel):
+    """Keys are column (status) ids, so they stay snake_case like the status values themselves."""
+    model_config = ConfigDict(extra="forbid")
+    todo: int | None = None
+    in_progress: int | None = None
+    review: int | None = None
+
+    @field_validator("todo", "in_progress", "review", mode="before")
+    @classmethod
+    def _limit(cls, v, info):
+        if v is None:
+            return None
+        if not isinstance(v, int) or isinstance(v, bool) or not 1 <= v <= 50:
+            raise ValueError(f"{info.field_name} limit must be a whole number 1–50, or null for no limit.")
+        return v
+
+
 class WorkspaceOut(CamelModel):
     id: str
     name: str
@@ -142,6 +162,7 @@ class WorkspaceOut(CamelModel):
     owner_id: str
     member_count: int
     max_members: int
+    wip_limits: WipLimits
     created_at: datetime
     my_membership: MyMembership
 
@@ -169,6 +190,7 @@ class UpdateWorkspaceIn(CamelModel):
     name: str | None = None
     course_code: str | None = None
     current_sprint: str | None = None
+    wip_limits: WipLimits | None = None
 
     @field_validator("name")
     @classmethod

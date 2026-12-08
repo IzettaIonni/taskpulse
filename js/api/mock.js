@@ -134,12 +134,24 @@
   function seatsTaken(db, wsId) {
     return db.memberships.filter(m => m.workspaceId === wsId && m.memberRole !== 'observer').length;
   }
+  const WIP_COLUMNS = ['todo', 'in_progress', 'review']; // done is never limited
+  const COLUMN_LABELS = { todo: 'To Do', in_progress: 'In Progress', review: 'Review', done: 'Done' };
+  /** Same rule as the backend: a task may not enter a column that is at its limit. */
+  function checkWipLimit(db, ws, status) {
+    const limit = (ws.wipLimits || {})[status];
+    if (!limit) return;
+    const count = db.tasks.filter(t => t.workspaceId === ws.id && t.status === status).length;
+    if (count >= limit) {
+      throw err.conflict('WIP_LIMIT_REACHED', `${COLUMN_LABELS[status]} is at its WIP limit (${limit}). Finish or move a task out of it first.`);
+    }
+  }
   function workspaceDto(db, ws, me) {
     const mine = db.memberships.find(m => m.workspaceId === ws.id && m.userId === me.id);
     return {
       id: ws.id, name: ws.name, courseCode: ws.courseCode, inviteCode: ws.inviteCode,
       currentSprint: ws.currentSprint, sprints: sprintsOf(ws), ownerId: ws.ownerId,
       memberCount: seatsTaken(db, ws.id), maxMembers: MAX_MEMBERS, createdAt: ws.createdAt,
+      wipLimits: Object.fromEntries(WIP_COLUMNS.map(c => [c, (ws.wipLimits || {})[c] || null])),
       myMembership: { memberRole: mine ? mine.memberRole : 'observer', projectRole: mine ? mine.projectRole : null }
     };
   }
@@ -385,7 +397,15 @@
         const { ws } = this._access(db, me, wsId, { write: true });
         const details = {};
         const has = (k) => Object.prototype.hasOwnProperty.call(patch, k);
-        if (!has('name') && !has('courseCode') && !has('currentSprint')) throw err.validation({ _: 'Nothing to update.' });
+        if (!has('name') && !has('courseCode') && !has('currentSprint') && !has('wipLimits')) throw err.validation({ _: 'Nothing to update.' });
+        const wip = patch.wipLimits;
+        if (has('wipLimits')) {
+          if (!wip || typeof wip !== 'object' || Array.isArray(wip)) details.wipLimits = 'This field cannot be null.';
+          else for (const [col, v] of Object.entries(wip)) {
+            if (!WIP_COLUMNS.includes(col)) details[`wipLimits.${col}`] = 'Unknown column (done is never limited).';
+            else if (v !== null && !(Number.isInteger(v) && v >= 1 && v <= 50)) details[`wipLimits.${col}`] = `${col} limit must be a whole number 1–50, or null for no limit.`;
+          }
+        }
         const name = trim(patch.name), courseCode = trim(patch.courseCode), sprint = trim(patch.currentSprint);
         if (has('name') && (!isStr(name) || name.length < 2 || name.length > 80)) details.name = 'Name must be 2–80 characters.';
         if (has('courseCode') && (!isStr(courseCode) || !courseCode || courseCode.length > 20)) details.courseCode = 'Course code is required (max 20).';
@@ -393,6 +413,10 @@
         throwIfErrors(details);
         if (has('name')) ws.name = name;
         if (has('courseCode')) ws.courseCode = courseCode;
+        if (has('wipLimits')) {
+          ws.wipLimits = { ...(ws.wipLimits || {}) };
+          for (const [col, v] of Object.entries(wip)) { if (v === null) delete ws.wipLimits[col]; else ws.wipLimits[col] = v; }
+        }
         if (has('currentSprint') && sprint !== ws.currentSprint) {
           ws.sprints = sprintsOf(ws);                  // keep history of earlier sprints
           if (!ws.sprints.includes(sprint)) ws.sprints.push(sprint);
@@ -433,8 +457,9 @@
     createTask(wsId, input = {}) {
       return this._run(db => {
         const me = this._me(db);
-        this._access(db, me, wsId, { write: true });
+        const { ws } = this._access(db, me, wsId, { write: true });
         const fields = validateTaskFields(db, wsId, input, { partial: false });
+        checkWipLimit(db, ws, fields.status);
         const t = nowIso();
         const task = {
           id: newId('t'), workspaceId: wsId, ...fields,
@@ -448,11 +473,12 @@
     updateTask(wsId, taskId, patch = {}) {
       return this._run(db => {
         const me = this._me(db);
-        this._access(db, me, wsId, { write: true });
+        const { ws } = this._access(db, me, wsId, { write: true });
         const task = db.tasks.find(t => t.id === taskId && t.workspaceId === wsId);
         if (!task) throw err.notFound('Task');
         if (!patch || Object.keys(patch).length === 0) throw err.validation({ _: 'Nothing to update.' });
         const fields = validateTaskFields(db, wsId, patch, { partial: true });
+        if (fields.status && fields.status !== task.status) checkWipLimit(db, ws, fields.status);
         const wasDone = task.status === 'done';
         Object.assign(task, fields);
         const t = nowIso();

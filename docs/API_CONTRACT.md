@@ -62,6 +62,7 @@
 10. **Напоминания о дедлайнах (Should):**
     - **Бэкенд (фоновая задача, раз в час):** задачи со `status != done` и `dueDate` = завтра → одно письмо R-исполнителю, если у него `emailReminders = true`. Не больше одного письма на задачу в сутки. Observer писем не получает.
     - **Фронтенд:** колокольчик показывает задачи, где пользователь — R (просрочено или срок < 24 ч). Опционально — уведомления браузера, пока вкладка открыта. Настройка `emailReminders` в профиле.
+11. **WIP-лимиты (v1.2):** `workspace.wipLimits = {todo, in_progress, review}`, каждое значение — целое 1–50 или `null` (нет лимита); `done` не ограничивается. Задаётся через `PATCH /workspaces/{id}` (owner/member): меняются только переданные колонки, `null` снимает лимит. Задача не может *войти* в колонку, где уже `limit` задач: создание или перемещение → `409 WIP_LIMIT_REACHED`. Перемещение внутри колонки и из неё разрешено всегда; лимит можно поставить ниже текущего числа карточек — существующие остаются.
 
 ## 4. Ошибки
 
@@ -77,7 +78,7 @@
 | 401 | `INVALID_CREDENTIALS` | неверный email/пароль (не уточняем, что именно неверно) |
 | 403 | `FORBIDDEN`, `READ_ONLY_OBSERVER` | нет прав |
 | 404 | `NOT_FOUND`, `INVITE_NOT_FOUND` | нет ресурса или пользователь не участник |
-| 409 | `EMAIL_TAKEN`, `WORKSPACE_FULL`, `ALREADY_REVIEWED` | конфликт состояния |
+| 409 | `EMAIL_TAKEN`, `WORKSPACE_FULL`, `ALREADY_REVIEWED`, `WIP_LIMIT_REACHED` | конфликт состояния |
 | 422 | `VALIDATION_ERROR`, `SELF_REVIEW`, `SPRINT_CLOSED` | неверные данные или закрытый спринт |
 | 500 | `INTERNAL_ERROR` | ошибка сервера |
 
@@ -130,3 +131,4 @@ CORS: бэкенд должен разрешить origin фронтенда, м
 |---|---|
 | 1.0.0 | Первая версия: auth, workspaces, tasks + RACI, peer reviews |
 | 1.1.0 | Should-фичи: `User.emailReminders` и `PATCH /me` с частичным обновлением; `Workspace.sprints`; `givenCount` в peer review summary; новый код ошибки `SPRINT_CLOSED` |
+| 1.2.0 | `Workspace.wipLimits` и его изменение через `PATCH /workspaces/{id}`; код `409 WIP_LIMIT_REACHED` (правило 11) |
