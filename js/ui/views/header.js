@@ -25,7 +25,7 @@ function renderHeader() {
     </button>`;
   const alertSection = (title, list, empty) => `
     <div class="px-4 pt-3 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-500">${title} (${list.length})</div>
-    ${list.length ? list.map(alertRow).join('') : `<div class="px-4 pb-3 text-xs text-slate-400">${empty}</div>`}`;
+    ${list.length ? list.map(alertRow).join('') : `<div class="px-4 pb-3 text-xs text-slate-500">${empty}</div>`}`;
   const tabs = [
     ...(user.accountRole === 'instructor' ? [{ id: 'teams', label: 'All Teams', icon: Icons.chart }] : []),
     { id: 'board', label: 'Kanban Board', icon: Icons.kanban },

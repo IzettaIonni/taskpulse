@@ -37,14 +37,14 @@ function renderTaskCard(task, colIdx, readOnly) {
           ${isOverdue ? '<span class="px-2 py-0.5 rounded-md text-[10px] font-extrabold uppercase bg-red-600 text-white">Overdue</span>' : ''}
           ${isSoon ? '<span class="px-2 py-0.5 rounded-md text-[10px] font-bold uppercase bg-amber-100 text-amber-800">&lt;24h</span>' : ''}
         </div>
-        <button type="button" onclick="openTaskModal(${js(task.id)})" aria-label="${readOnly ? 'View task' : 'Edit task'}" class="p-1 rounded-lg text-slate-400 hover:text-indigo-600 hover:bg-slate-100">${Icons.edit}</button>
+        <button type="button" onclick="openTaskModal(${js(task.id)})" aria-label="${readOnly ? 'View task' : 'Edit task'}" class="p-1 rounded-lg text-slate-500 hover:text-indigo-600 hover:bg-slate-100">${Icons.edit}</button>
       </div>
       <h4 onclick="openTaskModal(${js(task.id)})" class="text-sm font-bold text-slate-900 leading-snug cursor-pointer hover:text-indigo-700">${esc(task.title)}</h4>
       ${task.description ? `<p class="text-xs text-slate-500 mt-1 line-clamp-2">${esc(task.description)}</p>` : ''}
       <div class="flex flex-wrap items-center gap-1.5 mt-3">
         <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200" title="Responsible"><b>R:</b> ${esc(memberName(task.raci.responsibleId))}</span>
         <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-amber-50 text-amber-800 border border-amber-300" title="Accountable"><b>A:</b> ${esc(memberName(task.raci.accountableId))}</span>
-        ${task.raci.consultedIds.length + task.raci.informedIds.length ? `<span class="text-[10px] text-slate-400">+${task.raci.consultedIds.length} C · ${task.raci.informedIds.length} I</span>` : ''}
+        ${task.raci.consultedIds.length + task.raci.informedIds.length ? `<span class="text-[10px] text-slate-500">+${task.raci.consultedIds.length} C · ${task.raci.informedIds.length} I</span>` : ''}
       </div>
       <div class="flex items-center justify-between gap-2 mt-3 pt-2.5 border-t border-slate-100">
         <div class="inline-flex items-center gap-1 text-[11px] font-medium ${isOverdue ? 'text-red-600 font-bold' : (isSoon ? 'text-amber-700 font-semibold' : 'text-slate-500')}">
@@ -102,7 +102,7 @@ function renderKanbanView() {
       <div class="bg-white rounded-2xl border border-slate-200 p-3.5 mb-5 shadow-sm flex flex-wrap items-center justify-between gap-3">
         <div class="flex flex-wrap items-center gap-2 flex-1 min-w-[240px]">
           <div class="relative flex-1 min-w-[180px] max-w-xs">
-            <span class="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400">${Icons.search}</span>
+            <span class="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500">${Icons.search}</span>
             <label for="filter-search" class="sr-only">Search tasks</label>
             <input id="filter-search" type="search" value="${esc(filters.search)}" placeholder="Search tasks…" class="w-full pl-9 pr-3 py-2 text-xs sm:text-sm border border-slate-200 rounded-xl bg-slate-50 focus:bg-white focus:ring-2 focus:ring-indigo-500 outline-none" />
           </div>
@@ -137,11 +137,11 @@ function renderKanbanView() {
                   <h3 class="text-sm font-bold text-slate-800">${col.label}</h3>
                   <span class="px-2 py-0.5 rounded-full bg-white border border-slate-200 text-xs font-bold text-slate-600">${colTasks.length}</span>
                 </div>
-                ${!readOnly ? `<button type="button" onclick="openTaskModal(null, ${js(col.id)})" aria-label="Add task to ${col.label}" class="p-1 rounded-lg text-slate-400 hover:text-indigo-600 hover:bg-white">${Icons.plus}</button>` : ''}
+                ${!readOnly ? `<button type="button" onclick="openTaskModal(null, ${js(col.id)})" aria-label="Add task to ${col.label}" class="p-1 rounded-lg text-slate-500 hover:text-indigo-600 hover:bg-white">${Icons.plus}</button>` : ''}
               </div>
               <div class="space-y-3 flex-1">
                 ${colTasks.length === 0
-                  ? `<div class="py-10 px-4 text-center rounded-xl border border-dashed border-slate-300 text-xs text-slate-400">${anyFilter ? 'No matching tasks' : `No tasks in ${col.label}`}</div>`
+                  ? `<div class="py-10 px-4 text-center rounded-xl border border-dashed border-slate-300 text-xs text-slate-500">${anyFilter ? 'No matching tasks' : `No tasks in ${col.label}`}</div>`
                   : colTasks.map(t => renderTaskCard(t, colIdx, readOnly)).join('')}
               </div>
             </section>`;

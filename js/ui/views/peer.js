@@ -65,7 +65,7 @@ function renderPeerReviewView() {
                 </div>`).join('')}
             </div>
             ${review.comment ? `<div class="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-600 italic">“${esc(review.comment)}”</div>` : ''}
-            <p class="text-[11px] text-slate-400 flex items-center gap-1">${Icons.lock} Reviews cannot be changed. One review per teammate per sprint.</p>
+            <p class="text-[11px] text-slate-500 flex items-center gap-1">${Icons.lock} Reviews cannot be changed. One review per teammate per sprint.</p>
           </div>
         ` : `
           <div class="py-4 space-y-4">

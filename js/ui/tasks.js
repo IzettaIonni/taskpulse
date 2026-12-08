@@ -113,7 +113,7 @@ function openTaskModal(taskId = null, defaultStatus = 'todo') {
           </div>
         </fieldset>
 
-        ${existing ? `<p class="text-[11px] text-slate-400">Created ${esc(new Date(existing.createdAt).toLocaleString())} · Updated ${esc(new Date(existing.updatedAt).toLocaleString())}${existing.completedAt ? ` · Completed ${esc(new Date(existing.completedAt).toLocaleString())}` : ''}</p>` : ''}
+        ${existing ? `<p class="text-[11px] text-slate-500">Created ${esc(new Date(existing.createdAt).toLocaleString())} · Updated ${esc(new Date(existing.updatedAt).toLocaleString())}${existing.completedAt ? ` · Completed ${esc(new Date(existing.completedAt).toLocaleString())}` : ''}</p>` : ''}
         ${errorBox()}
 
         <div class="flex items-center justify-between pt-2 border-t border-slate-200">

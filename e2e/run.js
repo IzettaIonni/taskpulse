@@ -9,7 +9,7 @@ const path = require('path');
 const { execFileSync, spawn } = require('child_process');
 const h = require('./harness');
 
-const SUITES = ['config.spec.js', 'core.spec.js', 'validation.spec.js', 'should.spec.js'];
+const SUITES = ['config.spec.js', 'core.spec.js', 'validation.spec.js', 'should.spec.js', 'a11y.spec.js'];
 const MIME = { '.html': 'text/html', '.js': 'application/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png' };
 
 function buildCss() {

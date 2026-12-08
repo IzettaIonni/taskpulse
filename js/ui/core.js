@@ -27,7 +27,8 @@ const PROJECT_ROLES = [
   { id: 'QA', label: 'QA — User Research & QA' },
   { id: 'OTHER', label: 'Other' }
 ];
-const AVATAR_COLORS = ['bg-indigo-600', 'bg-emerald-600', 'bg-violet-600', 'bg-sky-600', 'bg-rose-600', 'bg-teal-600', 'bg-fuchsia-600', 'bg-amber-600'];
+// 700 shades: white initials stay readable (WCAG AA contrast ≥ 4.5:1).
+const AVATAR_COLORS = ['bg-indigo-700', 'bg-emerald-700', 'bg-violet-700', 'bg-sky-700', 'bg-rose-700', 'bg-teal-700', 'bg-fuchsia-700', 'bg-amber-700'];
 
 const columnLabel = (id) => (COLUMNS.find(c => c.id === id) || { label: id }).label;
 const priorityOf = (id) => PRIORITIES.find(p => p.id === id) || PRIORITIES[1];

@@ -56,7 +56,7 @@ function renderInstructorView() {
               <tbody>
                 ${stats.map(s => `
                   <tr class="border-b border-slate-100">
-                    <td class="py-2.5 pr-2"><div class="flex items-center gap-2"><div class="w-7 h-7 rounded-full ${avatarColor(s.member.userId)} text-white text-[10px] font-bold flex items-center justify-center shrink-0">${getInitials(s.member.fullName)}</div><span class="font-semibold text-slate-900">${esc(s.member.fullName)}</span><span class="text-slate-400">${esc(roleLabel(s.member))}</span></div></td>
+                    <td class="py-2.5 pr-2"><div class="flex items-center gap-2"><div class="w-7 h-7 rounded-full ${avatarColor(s.member.userId)} text-white text-[10px] font-bold flex items-center justify-center shrink-0">${getInitials(s.member.fullName)}</div><span class="font-semibold text-slate-900">${esc(s.member.fullName)}</span><span class="text-slate-500">${esc(roleLabel(s.member))}</span></div></td>
                     <td class="py-2.5 px-2 text-right font-bold text-emerald-700">${s.doneAsR}</td>
                     <td class="py-2.5 px-2 text-right">${s.openAsR}</td>
                     <td class="py-2.5 px-2 text-right ${s.overdueAsR ? 'font-bold text-red-600' : ''}">${s.overdueAsR}</td>
@@ -111,10 +111,10 @@ function renderInstructorView() {
                   return `
                     <div class="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
                       <div class="flex items-center justify-between border-b border-slate-200 pb-2"><span class="text-sm font-bold text-slate-900">${esc(s.member.fullName)}</span><span class="text-xs font-bold text-indigo-700">${s.peerAvg != null ? `${s.peerAvg} / 5` : 'N/A'}</span></div>
-                      ${received.length === 0 ? '<p class="text-xs text-slate-400 italic">No feedback yet.</p>' : received.map(c => `
+                      ${received.length === 0 ? '<p class="text-xs text-slate-500 italic">No feedback yet.</p>' : received.map(c => `
                         <div class="p-2.5 rounded-lg bg-white border border-slate-200 text-xs text-slate-700">
-                          ${c.comment ? `<p class="italic">“${esc(c.comment)}”</p>` : '<p class="text-slate-400 italic">No comment</p>'}
-                          <div class="text-[10px] text-slate-400 mt-1.5">Tech ${c.technical}/5 · Comm ${c.communication}/5 · Rel ${c.reliability}/5</div>
+                          ${c.comment ? `<p class="italic">“${esc(c.comment)}”</p>` : '<p class="text-slate-500 italic">No comment</p>'}
+                          <div class="text-[10px] text-slate-500 mt-1.5">Tech ${c.technical}/5 · Comm ${c.communication}/5 · Rel ${c.reliability}/5</div>
                         </div>`).join('')}
                     </div>`;
                 }).join('')}

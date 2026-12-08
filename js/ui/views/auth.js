@@ -26,9 +26,9 @@ function renderAuthScreen() {
         <div class="lg:col-span-7 p-8">
           <div class="flex items-center justify-between mb-6 gap-3">
             <h2 class="text-xl font-bold text-slate-900">${isLogin ? 'Sign in' : 'Create account'}</h2>
-            <div class="inline-flex p-1 rounded-xl bg-slate-100 text-xs font-semibold" role="tablist">
-              <button type="button" onclick="ui.authMode='login'; render();" class="px-3 py-1.5 rounded-lg ${isLogin ? 'bg-white text-indigo-700 shadow-sm' : 'text-slate-500'}">Sign In</button>
-              <button type="button" onclick="ui.authMode='register'; render();" class="px-3 py-1.5 rounded-lg ${!isLogin ? 'bg-white text-indigo-700 shadow-sm' : 'text-slate-500'}">Register</button>
+            <div class="inline-flex p-1 rounded-xl bg-slate-100 text-xs font-semibold" role="group" aria-label="Sign in or create an account">
+              <button type="button" aria-pressed="${isLogin}" onclick="ui.authMode='login'; render();" class="px-3 py-1.5 rounded-lg ${isLogin ? 'bg-white text-indigo-700 shadow-sm' : 'text-slate-700'}">Sign In</button>
+              <button type="button" aria-pressed="${!isLogin}" onclick="ui.authMode='register'; render();" class="px-3 py-1.5 rounded-lg ${!isLogin ? 'bg-white text-indigo-700 shadow-sm' : 'text-slate-700'}">Register</button>
             </div>
           </div>
           <form id="auth-form" class="space-y-4" novalidate>

@@ -127,7 +127,7 @@ function openRosterModal() {
       </div>
       <p class="text-xs text-slate-500 mb-3">Teammates join with this code via <span class="font-semibold">Join</span>. Instructors join as read-only observers and do not take a seat.</p>
 
-      <div class="space-y-2 mb-5 max-h-56 overflow-y-auto custom-scroll pr-1">
+      <div class="space-y-2 mb-5 max-h-56 overflow-y-auto custom-scroll pr-1" tabindex="0" role="region" aria-label="Team members">
         ${store.members.map(m => `
           <div class="flex items-center justify-between p-2.5 rounded-xl border border-slate-200 bg-white">
             <div class="flex items-center gap-3 min-w-0">
