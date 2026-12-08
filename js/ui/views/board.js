@@ -21,6 +21,33 @@ function filterTasks() {
   });
 }
 
+/** R/A chip: initials avatar + role letter + short name; the full name goes to the tooltip and screen readers. */
+function raciAvatar(letter, role, userId, cls) {
+  const name = memberName(userId);
+  const parts = name.trim().split(/\s+/);
+  const short = parts.length > 1 ? `${parts[0]} ${parts[parts.length - 1][0]}.` : name;
+  const label = `${role}: ${name}`;
+  return `<span role="img" aria-label="${esc(label)}" title="${esc(label)}" class="inline-flex items-center gap-1.5 p-px pr-2 rounded-full border text-[11px] leading-4 font-semibold ${cls}">
+      <span data-initials class="w-5 h-5 rounded-full ${avatarColor(userId)} text-white text-[9px] font-bold flex items-center justify-center">${esc(getInitials(name))}</span><b>${letter}</b> ${esc(short)}</span>`;
+}
+
+const SORTS = [
+  { id: 'created', label: 'Created' },
+  { id: 'due', label: 'Due date' },
+  { id: 'priority', label: 'Priority' }
+];
+const PRIORITY_RANK = { critical: 0, high: 1, medium: 2, low: 3 };
+/** Stable sort inside a column; ties keep creation order. */
+function sortTasks(tasks) {
+  const byDue = (a, b) => (a.dueDate || '9999').localeCompare(b.dueDate || '9999');
+  const byPrio = (a, b) => (PRIORITY_RANK[a.priority] ?? 9) - (PRIORITY_RANK[b.priority] ?? 9);
+  const byCreated = (a, b) => (Date.parse(a.createdAt) || 0) - (Date.parse(b.createdAt) || 0);
+  const cmp = ui.sort === 'due' ? (a, b) => byDue(a, b) || byPrio(a, b)
+    : ui.sort === 'priority' ? (a, b) => byPrio(a, b) || byDue(a, b)
+    : byCreated;
+  return tasks.map((t, i) => [t, i]).sort((x, y) => cmp(x[0], y[0]) || x[1] - y[1]).map(x => x[0]);
+}
+
 function renderTaskCard(task, colIdx, readOnly) {
   const ds = getDueStatus(task.dueDate, task.status);
   const isOverdue = ds.type === 'overdue';
@@ -42,8 +69,8 @@ function renderTaskCard(task, colIdx, readOnly) {
       <h4 class="text-sm font-bold text-slate-900 leading-snug"><button type="button" onclick="openTaskView(${js(task.id)})" class="block w-full text-left hover:text-indigo-700 focus-visible:underline">${esc(task.title)}</button></h4>
       ${task.description ? `<p class="text-xs text-slate-500 mt-1 line-clamp-1 md:line-clamp-2">${esc(task.description)}</p>` : ''}
       <div class="flex flex-wrap items-center gap-1.5 mt-3">
-        <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200" title="Responsible"><b>R:</b> ${esc(memberName(task.raci.responsibleId))}</span>
-        <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-amber-50 text-amber-800 border border-amber-300" title="Accountable"><b>A:</b> ${esc(memberName(task.raci.accountableId))}</span>
+        ${raciAvatar('R', 'Responsible', task.raci.responsibleId, 'bg-indigo-50 text-indigo-800 border-indigo-200')}
+        ${raciAvatar('A', 'Accountable', task.raci.accountableId, 'bg-amber-50 text-amber-900 border-amber-300')}
         ${task.raci.consultedIds.length + task.raci.informedIds.length ? `<span class="text-[10px] text-slate-500">+${task.raci.consultedIds.length} C · ${task.raci.informedIds.length} I</span>` : ''}
       </div>
       <div class="flex items-center justify-between gap-2 mt-3 pt-2.5 border-t border-slate-100">
@@ -179,6 +206,10 @@ function renderKanbanView() {
             <option value="A" ${filters.raciRole === 'A' ? 'selected' : ''}>Accountable (A)${filters.memberId === 'all' ? ' — me' : ''}</option>
           </select>
           <button type="button" onclick="filters.overdueOnly=!filters.overdueOnly; render();" aria-pressed="${filters.overdueOnly}" class="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-xl border ${filters.overdueOnly ? 'bg-red-600 text-white border-red-700' : 'bg-white text-slate-700 border-slate-200 hover:bg-red-50 hover:text-red-700'}">${Icons.alert} Overdue only</button>
+          <label for="sort-tasks" class="sr-only">Sort tasks</label>
+          <select id="sort-tasks" onchange="ui.sort=this.value; saveUiPrefs(); render();" class="px-3 py-2 text-xs sm:text-sm border border-slate-200 rounded-xl bg-slate-50 font-medium text-slate-700 outline-none focus:ring-2 focus:ring-indigo-500">
+            ${SORTS.map(o => `<option value="${o.id}" ${ui.sort === o.id ? 'selected' : ''}>Sort: ${o.label}</option>`).join('')}
+          </select>
           ${anyFilter ? '<button type="button" onclick="filters=emptyFilters(); render();" class="text-xs font-semibold text-slate-500 hover:text-indigo-600 px-2">Clear</button>' : ''}
         </div>
         ${!readOnly ? `<button type="button" onclick="openTaskModal(null, 'todo')" class="inline-flex items-center gap-1.5 px-4 py-2 text-xs sm:text-sm font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl shadow-sm shrink-0">${Icons.plus} New Task</button>` : ''}
@@ -190,7 +221,7 @@ function renderKanbanView() {
 
       <div class="board-strip md:grid md:grid-cols-2 xl:grid-cols-4 gap-4 items-start">
         ${COLUMNS.map((col, colIdx) => {
-          const colTasks = filtered.filter(t => t.status === col.id);
+          const colTasks = sortTasks(filtered.filter(t => t.status === col.id));
           return `
             <section id="col-${col.id}" class="kanban-col bg-slate-100/80 rounded-2xl border-2 border-slate-200/80 p-3 flex flex-col gap-3" aria-label="${col.label}"
                 ${readOnly ? '' : `ondragover="event.preventDefault(); this.classList.add('drag-over');"

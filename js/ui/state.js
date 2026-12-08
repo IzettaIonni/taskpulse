@@ -27,16 +27,17 @@ function emptyFilters() { return { search: '', memberId: 'all', raciRole: 'all',
 
 function loadUiPrefs() {
   // reviewSprint: sprint shown in Peer Review / Instructor View; null = current sprint.
-  const base = { tab: 'board', wsId: null, authMode: 'login', notifOpen: false, menuOpen: false, draggedTaskId: null, peerDrafts: {}, pending: 0, reviewSprint: null };
+  const base = { tab: 'board', wsId: null, sort: 'created', authMode: 'login', notifOpen: false, menuOpen: false, draggedTaskId: null, peerDrafts: {}, pending: 0, reviewSprint: null };
   try {
     const saved = JSON.parse(localStorage.getItem(UI_PREFS_KEY) || '{}');
     if (saved.tab) base.tab = saved.tab;
     if (saved.wsId) base.wsId = saved.wsId;
+    if (['created', 'due', 'priority'].includes(saved.sort)) base.sort = saved.sort;
   } catch (e) { /* ignore */ }
   return base;
 }
 function saveUiPrefs() {
-  try { localStorage.setItem(UI_PREFS_KEY, JSON.stringify({ tab: ui.tab, wsId: store.wsId })); } catch (e) { /* ignore */ }
+  try { localStorage.setItem(UI_PREFS_KEY, JSON.stringify({ tab: ui.tab, wsId: store.wsId, sort: ui.sort })); } catch (e) { /* ignore */ }
 }
 
 // =========================================================================

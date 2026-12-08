@@ -45,7 +45,7 @@ const ok = (n, c, extra = '') => results.push(`${c ? 'PASS' : 'FAIL'}  ${n}${ext
   ok('DEV: banner shows overdue + due soon', (await p.textContent('[role=status]:has-text("Your tasks")')).includes('1 overdue and 1 due within 24 hours'));
   await shot('20-dev-banner');
   await p.click('text=Show only my tasks'); await p.waitForTimeout(150);
-  const rOnly = await p.$$eval('.task-card', cs => cs.every(c => c.textContent.includes('R: Demo Developer')));
+  const rOnly = await p.$$eval('.task-card', cs => cs.every(c => !!c.querySelector('[aria-label="Responsible: Demo Developer"]')));
   ok('DEV: "Show only my tasks" filters to R=me', rOnly && (await p.$$('.task-card')).length === 3, String((await p.$$('.task-card')).length));
 
   // desktop notifications

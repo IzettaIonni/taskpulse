@@ -61,9 +61,11 @@ def seed(db: DbSession, *, reset: bool = False, today: date | None = None) -> No
     db.flush()
     for i, (uid, member_role, project_role) in enumerate(MEMBERSHIPS):
         db.add(models.Membership(workspace_id="ws_demo", user_id=uid, member_role=member_role,
-                                 project_role=project_role, joined_at=base + timedelta(seconds=i)))
+                                 project_role=project_role, joined_at=base - timedelta(seconds=len(MEMBERSHIPS) - i)))
     for i, (tid, title, desc, status, prio, due, r, a, c, inf) in enumerate(TASKS):
-        created = base + timedelta(seconds=i)  # keeps list order stable (ordered by created_at)
+        # Spaced a second apart to keep list order stable, and all in the past: a task created right after a
+        # reset must sort after the sample tasks.
+        created = base - timedelta(seconds=len(TASKS) - i)
         db.add(models.Task(id=tid, workspace_id="ws_demo", title=title, description=desc, status=status, priority=prio,
                            due_date=today + timedelta(days=due), responsible_id=r, accountable_id=a, consulted_ids=c,
                            informed_ids=inf, created_by="u_demo_pm", created_at=created, updated_at=created,
