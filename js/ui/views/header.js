@@ -112,7 +112,7 @@ function renderHeader() {
             `).join('')}
           </nav>
         </div>` : ''}
-      <div id="busy-bar" class="${ui.pending > 0 ? '' : 'hidden'} h-0.5 w-full bg-indigo-500 animate-pulse"></div>
+      <div id="busy-bar" class="hidden h-0.5 w-full bg-indigo-500 animate-pulse"></div>
     </header>`;
 }
 

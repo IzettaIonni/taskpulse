@@ -18,13 +18,51 @@ function renderFooter() {
     </footer>`;
 }
 
+/**
+ * The signed-in page is four regions (header, banner, main, footer). Each is rebuilt only when its HTML changes,
+ * so an update to the board does not rebuild the header, lose focus or jump the scroll position.
+ */
+const regionCache = {};
+
+function setRegion(id, html) {
+  if (regionCache[id] === html) return false;
+  regionCache[id] = html;
+  document.getElementById(id).innerHTML = html;
+  return true;
+}
+
+function setMode(mode, shellHtml) {
+  const root = document.getElementById('app');
+  if (root.dataset.mode === mode) return false;
+  root.dataset.mode = mode;
+  root.innerHTML = shellHtml;
+  Object.keys(regionCache).forEach(k => delete regionCache[k]);
+  return true;
+}
+
+function renderMain() {
+  if (store.loadingWs && !store.workspace) return renderLoading('Loading workspace…');
+  if (!store.workspace) {
+    return store.wsError
+      ? `<div class="py-16 text-center text-sm text-slate-600">Could not load the workspace. <button type="button" onclick="loadWorkspaces()" class="font-semibold text-indigo-600 hover:underline">Retry</button></div>`
+      : renderNoWorkspace();
+  }
+  if (ui.tab === 'teams' && store.user.accountRole === 'instructor') return renderTeamsView();
+  if (ui.tab === 'peer') return renderPeerReviewView();
+  if (ui.tab === 'instructor') return renderInstructorView();
+  if (ui.tab === 'analytics' && CFG.features.ics) return renderAnalyticsView();
+  return renderKanbanView();
+}
+
 function render() {
   const root = document.getElementById('app');
   if (store.booting) {
+    root.dataset.mode = 'loading';
     root.innerHTML = renderLoading('Loading TaskPulse…');
     return;
   }
   if (!store.user) {
+    root.dataset.mode = 'auth';
     root.innerHTML = renderAuthScreen();
     const authForm = document.getElementById('auth-form');
     authForm.addEventListener('submit', handleAuthSubmit);
@@ -32,23 +70,23 @@ function render() {
     return;
   }
 
-  let main;
-  if (store.loadingWs && !store.workspace) main = renderLoading('Loading workspace…');
-  else if (!store.workspace) main = store.wsError
-    ? `<div class="py-16 text-center text-sm text-slate-600">Could not load the workspace. <button type="button" onclick="loadWorkspaces()" class="font-semibold text-indigo-600 hover:underline">Retry</button></div>`
-    : renderNoWorkspace();
-  else if (ui.tab === 'teams' && store.user.accountRole === 'instructor') main = renderTeamsView();
-  else if (ui.tab === 'peer') main = renderPeerReviewView();
-  else if (ui.tab === 'instructor') main = renderInstructorView();
-  else if (ui.tab === 'analytics' && CFG.features.ics) main = renderAnalyticsView();
-  else main = renderKanbanView();
+  setMode('app', `
+    <div id="app-header"></div>
+    <div id="app-banner"></div>
+    <main id="app-main" class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6"></main>
+    <div id="app-footer" class="mt-auto"></div>`);
 
-  root.innerHTML = `
-    ${renderHeader()}
-    ${renderReadOnlyBanner()}
-    <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 ${store.loadingWs ? 'opacity-60 pointer-events-none' : ''}">${main}</main>
-    ${renderFooter()}`;
+  setRegion('app-header', renderHeader());
+  updateBusyBar();
+  setRegion('app-banner', renderReadOnlyBanner());
+  const main = document.getElementById('app-main');
+  main.classList.toggle('opacity-60', !!store.loadingWs);
+  main.classList.toggle('pointer-events-none', !!store.loadingWs);
+  if (setRegion('app-main', renderMain())) bindMainHandlers();
+  setRegion('app-footer', renderFooter());
+}
 
+function bindMainHandlers() {
   const searchInput = document.getElementById('filter-search');
   if (searchInput) {
     searchInput.addEventListener('input', (e) => {
@@ -56,7 +94,7 @@ function render() {
       filters.search = e.target.value;
       render();
       const again = document.getElementById('filter-search');
-      if (again) { again.focus(); again.setSelectionRange(pos, pos); }
+      if (again && again !== document.activeElement) { again.focus(); again.setSelectionRange(pos, pos); }
     });
   }
 }
