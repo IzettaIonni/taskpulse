@@ -59,6 +59,53 @@ function renderTaskCard(task, colIdx, readOnly) {
     </div>`;
 }
 
+const ONBOARDING_HIDDEN_KEY = (wsId) => `taskpulse.onboarding.hidden.${wsId}`;
+
+function hideOnboarding() {
+  try { localStorage.setItem(ONBOARDING_HIDDEN_KEY(store.wsId), '1'); } catch (e) { /* storage blocked */ }
+  render();
+}
+
+/** First-minute guidance for a new workspace (Charter: onboarding under 2 minutes). Members only. */
+function renderOnboarding(readOnly) {
+  const ws = store.workspace;
+  if (readOnly || !ws) return '';
+  try { if (localStorage.getItem(ONBOARDING_HIDDEN_KEY(ws.id))) return ''; } catch (e) { /* storage blocked */ }
+  const steps = [
+    { done: ws.memberCount >= 2, title: 'Invite your team',
+      body: `Share the invite code <span class="font-mono font-bold text-indigo-700">${esc(ws.inviteCode)}</span> — teammates use <b>Join</b>.`,
+      action: `<button type="button" onclick="copyToClipboard(${js(ws.inviteCode)}, 'Invite code copied')" class="px-3 py-1.5 text-xs font-semibold text-indigo-700 bg-white border border-indigo-200 rounded-lg hover:bg-indigo-50">Copy</button>` },
+    { done: store.tasks.length > 0, title: 'Create the first task', body: 'Every task gets a due date, one Responsible (R) and one Accountable (A).',
+      action: `<button type="button" onclick="openTaskModal(null, 'todo')" class="px-3 py-1.5 text-xs font-semibold text-indigo-700 bg-white border border-indigo-200 rounded-lg hover:bg-indigo-50">Create task</button>` },
+    { done: store.tasks.some(t => t.raci.responsibleId !== store.user.id), title: 'Give a task to a teammate',
+      body: 'Make a teammate Responsible (R) for one task so the board shows who does what.', action: '' }
+  ];
+  if (steps.every(st => st.done)) return '';
+  const doneCount = steps.filter(st => st.done).length;
+  return `
+    <section id="onboarding" aria-labelledby="onboarding-title" class="mb-5 p-5 rounded-2xl border border-indigo-200 bg-indigo-50/60">
+      <div class="flex items-start justify-between gap-3 mb-3">
+        <div>
+          <h2 id="onboarding-title" class="text-base font-bold text-slate-900">Get your team started</h2>
+          <p class="text-xs text-slate-600">${doneCount} of 3 done</p>
+        </div>
+        <button type="button" onclick="hideOnboarding()" class="text-xs font-semibold text-slate-600 hover:text-slate-900">Hide</button>
+      </div>
+      <ol class="grid grid-cols-1 md:grid-cols-3 gap-3">
+        ${steps.map((st, i) => `
+          <li data-step="${i + 1}" data-done="${st.done}" class="p-3 rounded-xl bg-white border ${st.done ? 'border-emerald-200' : 'border-slate-200'} flex flex-col gap-2">
+            <div class="flex items-center gap-2">
+              <span class="w-6 h-6 rounded-full text-xs font-bold flex items-center justify-center ${st.done ? 'bg-emerald-700 text-white' : 'bg-slate-200 text-slate-700'}" aria-hidden="true">${st.done ? '✓' : i + 1}</span>
+              <span class="text-sm font-semibold ${st.done ? 'text-slate-500 line-through' : 'text-slate-900'}">${st.title}</span>
+              <span class="sr-only">${st.done ? '(done)' : '(to do)'}</span>
+            </div>
+            <p class="text-xs text-slate-600">${st.body}</p>
+            ${st.done || !st.action ? '' : `<div>${st.action}</div>`}
+          </li>`).join('')}
+      </ol>
+    </section>`;
+}
+
 /** In-app reminder for the current user's own (R) tasks that are overdue or due within 24h. */
 function renderMyReminderBanner(readOnly) {
   if (readOnly) return '';
@@ -98,6 +145,7 @@ function renderKanbanView() {
         </div>
       </div>
       ${renderMyReminderBanner(readOnly)}
+      ${renderOnboarding(readOnly)}
 
       <div class="bg-white rounded-2xl border border-slate-200 p-3.5 mb-5 shadow-sm flex flex-wrap items-center justify-between gap-3">
         <div class="flex flex-wrap items-center gap-2 flex-1 min-w-[240px]">
