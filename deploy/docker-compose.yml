@@ -30,6 +30,13 @@ services:
     depends_on:
       db:
         condition: service_healthy
+    # Healthy = migrations done and the app answers (python is in the image; curl/wget are not).
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/openapi.json', timeout=4)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 30s
     # not published: only Caddy talks to it
 
   caddy:
@@ -52,7 +59,8 @@ services:
         aliases:
           - taskpulse
     depends_on:
-      - api
+      api:
+        condition: service_healthy
 
 networks:
   edge:

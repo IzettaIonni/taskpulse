@@ -1,0 +1,23 @@
+# Example of the SHARED edge Caddy on the VPS (/home/deploy/edge/Caddyfile, not managed by this repo).
+# It owns ports 80/443, gets certificates, and forwards each project's host to that project's container on the
+# external docker network "edge". TaskPulse's own Caddy is reachable there as taskpulse:80 (see docker-compose.yml).
+#
+# After editing:  docker compose -f /home/deploy/edge/docker-compose.yml exec caddy caddy reload --config /etc/caddy/Caddyfile
+
+{
+	email you@example.com  # Let's Encrypt account; expiry warnings go here
+}
+
+# HTTPS through a wildcard-DNS name that maps to the server's IP (certificate issued automatically).
+45-8-145-71.sslip.io {
+	encode zstd gzip
+	reverse_proxy taskpulse:80
+}
+
+# fvds.ru: Let's Encrypt's weekly limit for the shared fvds.ru domain is used up, so this one stays plain HTTP
+# for now. When a certificate can be issued, drop the "http://" prefix: Caddy then gets the certificate and
+# redirects HTTP to HTTPS by itself.
+http://taskpulse.izettaioni.fvds.ru {
+	encode zstd gzip
+	reverse_proxy taskpulse:80
+}
