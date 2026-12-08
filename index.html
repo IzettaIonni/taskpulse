@@ -6,11 +6,19 @@
   <title>TaskPulse</title>
   <meta name="description" content="TaskPulse — Kanban board with RACI roles, deadlines and peer reviews for university group projects." />
   <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+  <script>
+    // Theme before first paint (no light flash). Same rule as applyTheme() in js/ui/core.js.
+    try {
+      var t = localStorage.getItem('taskpulse.theme');
+      if (t === 'dark' || (t !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches)) document.documentElement.classList.add('dark');
+    } catch (e) {}
+  </script>
   <link rel="stylesheet" href="css/tailwind.css" />
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="css/app.css" />
+  <link rel="stylesheet" href="css/dark.css" />
 </head>
 <body class="antialiased">
   <div id="app" class="min-h-screen flex flex-col"></div>

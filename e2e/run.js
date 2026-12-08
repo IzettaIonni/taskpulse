@@ -9,7 +9,7 @@ const path = require('path');
 const { execFileSync, spawn } = require('child_process');
 const h = require('./harness');
 
-const SUITES = ['config.spec.js', 'core.spec.js', 'validation.spec.js', 'should.spec.js', 'a11y.spec.js', 'render.spec.js', 'live.spec.js', 'onboarding.spec.js', 'mobile.spec.js', 'taskview.spec.js', 'routing.spec.js', 'cards.spec.js', 'wip.spec.js', 'reset.spec.js'];
+const SUITES = ['config.spec.js', 'core.spec.js', 'validation.spec.js', 'should.spec.js', 'a11y.spec.js', 'render.spec.js', 'live.spec.js', 'onboarding.spec.js', 'mobile.spec.js', 'taskview.spec.js', 'routing.spec.js', 'cards.spec.js', 'wip.spec.js', 'reset.spec.js', 'theme.spec.js'];
 const MIME = { '.html': 'text/html', '.js': 'application/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png' };
 
 function buildCss() {
@@ -68,7 +68,9 @@ async function startBackend() {
   const backend = h.TARGET === 'http' ? await startBackend() : null;
   let failed = 0, passed = 0;
   try {
-    for (const suite of SUITES) {
+    // ONLY=theme.spec.js,core.spec.js runs a subset while iterating; the gate always runs everything.
+    const only = process.env.ONLY ? process.env.ONLY.split(',') : null;
+    for (const suite of SUITES.filter(s => !only || only.includes(s))) {
       // Async on purpose: the static server lives in this process and must keep serving while a suite runs.
       const r = await new Promise(resolve => {
         const child = spawn('node', [path.join(__dirname, suite)], { env: process.env });

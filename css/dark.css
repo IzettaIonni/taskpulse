@@ -1,0 +1,81 @@
+/* Dark theme (html.dark). Remaps the light palette used across the UI, so views keep one set of classes.
+   Selectors are .dark-prefixed, so they win over the plain Tailwind utilities; hover/focus rules come last.
+   Checked with axe (e2e/theme.spec.js). New code may also use Tailwind's dark: variant (darkMode: 'class'). */
+:root.dark { color-scheme: dark; }
+.dark body { background-color: #0b1220; color: #e2e8f0; }
+.dark .bg-white { background-color: #1e293b; }
+.dark .bg-white\/95 { background-color: rgba(30,41,59,.95); }
+.dark .bg-slate-50 { background-color: #141d2e; }
+.dark .bg-slate-100 { background-color: #172134; }
+.dark .bg-slate-100\/80 { background-color: rgba(23,33,52,.85); }
+.dark .bg-slate-200 { background-color: #334155; }
+.dark .bg-indigo-50 { background-color: rgba(99,102,241,.16); }
+.dark .bg-indigo-50\/60 { background-color: rgba(99,102,241,.12); }
+.dark .bg-indigo-100 { background-color: rgba(99,102,241,.26); }
+.dark .bg-amber-50 { background-color: rgba(245,158,11,.12); }
+.dark .bg-amber-100 { background-color: rgba(245,158,11,.22); }
+.dark .bg-amber-200\/80 { background-color: rgba(245,158,11,.3); }
+.dark .bg-red-50 { background-color: rgba(239,68,68,.13); }
+.dark .bg-red-100 { background-color: rgba(239,68,68,.22); }
+.dark .bg-emerald-50 { background-color: rgba(16,185,129,.13); }
+.dark .text-slate-900 { color: #f1f5f9; }
+.dark .text-slate-800 { color: #e2e8f0; }
+.dark .text-slate-700 { color: #d4dce7; }
+.dark .text-slate-600 { color: #c0cad8; }
+.dark .text-slate-500 { color: #a3b0c2; }
+.dark .text-indigo-600 { color: #a5b4fc; }
+.dark .text-indigo-700 { color: #a5b4fc; }
+.dark .text-indigo-800 { color: #c7d2fe; }
+.dark .text-indigo-900 { color: #c7d2fe; }
+.dark .text-amber-600 { color: #fbbf24; }
+.dark .text-amber-700 { color: #fcd34d; }
+.dark .text-amber-800 { color: #fde68a; }
+.dark .text-amber-900 { color: #fde68a; }
+.dark .text-red-600 { color: #fca5a5; }
+.dark .text-red-700 { color: #fca5a5; }
+.dark .text-red-900 { color: #fecaca; }
+.dark .text-emerald-600 { color: #6ee7b7; }
+.dark .text-emerald-700 { color: #6ee7b7; }
+.dark .border-slate-100 { border-color: #263244; }
+.dark .border-slate-200 { border-color: #334155; }
+.dark .border-slate-200\/80 { border-color: rgba(51,65,85,.85); }
+.dark .border-slate-300 { border-color: #475569; }
+.dark .border-indigo-100 { border-color: rgba(129,140,248,.25); }
+.dark .border-indigo-200 { border-color: rgba(129,140,248,.4); }
+.dark .border-amber-200 { border-color: rgba(251,191,36,.35); }
+.dark .border-amber-300 { border-color: rgba(251,191,36,.45); }
+.dark .border-red-200 { border-color: rgba(248,113,113,.4); }
+.dark .border-red-300 { border-color: rgba(248,113,113,.5); }
+.dark .border-emerald-200 { border-color: rgba(52,211,153,.35); }
+.dark .divide-slate-100 > :not([hidden]) ~ :not([hidden]) { border-color: #263244; }
+.dark .ring-white { --tw-ring-color: #1e293b; }
+.dark .ring-red-200 { --tw-ring-color: rgba(248,113,113,.45); }
+.dark input, .dark select, .dark textarea { color: #e2e8f0; }
+.dark input:not([type=checkbox]):not([type=radio]), .dark textarea { background-color: #141d2e; } /* match the selects, not the browser grey */
+.dark input::placeholder, .dark textarea::placeholder { color: #8391a7; }
+.dark .focus\:bg-white:focus { background-color: #1e293b; }
+.dark .disabled\:bg-slate-50:disabled { background-color: #141d2e; }
+.dark .hover\:bg-slate-50:hover { background-color: #263244; }
+.dark .hover\:bg-slate-100:hover { background-color: #2b384d; }
+.dark .hover\:bg-white:hover { background-color: #263244; }
+.dark .hover\:bg-indigo-50:hover { background-color: rgba(99,102,241,.22); }
+.dark .hover\:bg-indigo-50\/50:hover { background-color: rgba(99,102,241,.18); }
+.dark .hover\:bg-indigo-100:hover { background-color: rgba(99,102,241,.3); }
+.dark .hover\:bg-amber-50:hover { background-color: rgba(245,158,11,.18); }
+.dark .hover\:bg-red-50:hover { background-color: rgba(239,68,68,.18); }
+.dark .hover\:text-slate-900:hover { color: #ffffff; }
+.dark .hover\:text-slate-600:hover { color: #e2e8f0; }
+.dark .hover\:text-indigo-600:hover { color: #c7d2fe; }
+.dark .hover\:text-indigo-700:hover { color: #c7d2fe; }
+.dark .hover\:text-red-700:hover { color: #fecaca; }
+.dark .hover\:border-indigo-300:hover { border-color: rgba(129,140,248,.6); }
+.dark .hover\:border-indigo-400:hover { border-color: rgba(129,140,248,.75); }
+/* Board and forms (css/app.css colours) */
+.dark .kanban-col.drag-over { background-color: rgba(99,102,241,.18); border-color: #818cf8; }
+.dark .task-card:hover { box-shadow: 0 8px 20px -6px rgba(0,0,0,.5); }
+.dark .custom-scroll::-webkit-scrollbar-thumb { background: #475569; }
+.dark .field-invalid { background-color: rgba(239,68,68,.12) !important; border-color: #f87171 !important; }
+.dark .field-error { color: #fca5a5; }
+.dark .form-error-box { background: rgba(239,68,68,.12); border-color: rgba(248,113,113,.5); border-left-color: #f87171; color: #fecaca; }
+.dark .form-error-box svg { color: #f87171; }
+.dark :focus-visible { outline-color: #818cf8; }

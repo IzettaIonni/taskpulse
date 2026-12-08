@@ -30,6 +30,29 @@ const PROJECT_ROLES = [
 // 700 shades: white initials stay readable (WCAG AA contrast ≥ 4.5:1).
 const AVATAR_COLORS = ['bg-indigo-700', 'bg-emerald-700', 'bg-violet-700', 'bg-sky-700', 'bg-rose-700', 'bg-teal-700', 'bg-fuchsia-700', 'bg-amber-700'];
 
+// =========================================================================
+// THEME — System (default) / Light / Dark, remembered per browser
+// =========================================================================
+const THEME_KEY = 'taskpulse.theme';
+const darkQuery = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+function themePref() {
+  try { const t = localStorage.getItem(THEME_KEY); return t === 'light' || t === 'dark' ? t : 'system'; } catch (e) { return 'system'; }
+}
+function applyTheme() {
+  const pref = themePref();
+  const dark = pref === 'dark' || (pref === 'system' && !!(darkQuery && darkQuery.matches));
+  document.documentElement.classList.toggle('dark', dark);
+}
+function setTheme(pref) {
+  try {
+    if (pref === 'system') localStorage.removeItem(THEME_KEY); else localStorage.setItem(THEME_KEY, pref);
+  } catch (e) { /* private mode: applies to this page only */ }
+  applyTheme();
+  if (typeof render === 'function') render();
+}
+if (darkQuery) darkQuery.addEventListener('change', () => { if (themePref() === 'system') applyTheme(); });
+applyTheme();
+
 const columnLabel = (id) => (COLUMNS.find(c => c.id === id) || { label: id }).label;
 const priorityOf = (id) => PRIORITIES.find(p => p.id === id) || PRIORITIES[1];
 

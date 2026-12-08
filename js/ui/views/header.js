@@ -95,6 +95,12 @@ function renderHeader() {
             ${ui.menuOpen ? `
               <div class="absolute right-0 mt-2 w-60 bg-white rounded-2xl shadow-xl border border-slate-200 z-50 overflow-hidden animate-fade-in p-2 space-y-1">
                 <button type="button" onclick="openProfileModal()" class="w-full flex items-center gap-2 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 rounded-xl">${Icons.user} My profile</button>
+                <div class="px-3 pt-1 pb-2">
+                  <div class="text-[11px] font-semibold text-slate-500 mb-1.5">Theme</div>
+                  <div role="group" aria-label="Theme" class="grid grid-cols-3 gap-1 p-1 rounded-xl bg-slate-100">
+                    ${[['system', 'System'], ['light', 'Light'], ['dark', 'Dark']].map(([id, label]) => `<button type="button" aria-pressed="${themePref() === id}" onclick="setTheme(${js(id)})" class="px-2 py-1 rounded-lg text-[11px] font-semibold ${themePref() === id ? 'bg-white text-indigo-700 shadow-sm' : 'text-slate-700 hover:text-slate-900'}">${label}</button>`).join('')}
+                  </div>
+                </div>
                 <button type="button" onclick="ui.menuOpen=false; render(); openJoinWorkspaceModal();" class="md:hidden w-full flex items-center gap-2 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 rounded-xl">${Icons.users} Join workspace</button>
                 ${isStudent ? `<button type="button" onclick="ui.menuOpen=false; render(); openCreateWorkspaceModal();" class="md:hidden w-full flex items-center gap-2 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 rounded-xl">${Icons.plus} New workspace</button>` : ''}
                 ${api.mode === 'mock' ? `<button type="button" onclick="openResetConfirmModal()" class="w-full flex items-center gap-2 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 rounded-xl">${Icons.refresh} Reset demo data</button>` : ''}
