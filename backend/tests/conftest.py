@@ -7,6 +7,7 @@ os.environ.setdefault(
     os.environ.get("TEST_DATABASE_URL", "postgresql+psycopg://postgres@localhost:5433/taskpulse_test"),
 )
 os.environ.setdefault("REMINDERS_ENABLED", "false")
+os.environ.setdefault("SCHEDULER_ENABLED", "false")
 os.environ.setdefault("BCRYPT_ROUNDS", "4")  # fast hashing in tests only
 
 import pytest
@@ -49,6 +50,11 @@ def clean_tables(database):
     names = ", ".join(t.name for t in Base.metadata.sorted_tables)
     with database.begin() as conn:
         conn.execute(text(f"TRUNCATE {names} CASCADE"))
+    try:
+        from app import ratelimit
+        ratelimit.login_limiter.clear()
+    except ImportError:
+        pass
     yield
 
 

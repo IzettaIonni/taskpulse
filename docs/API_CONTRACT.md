@@ -79,7 +79,9 @@
 | 403 | `FORBIDDEN`, `READ_ONLY_OBSERVER` | нет прав |
 | 404 | `NOT_FOUND`, `INVITE_NOT_FOUND` | нет ресурса или пользователь не участник |
 | 409 | `EMAIL_TAKEN`, `WORKSPACE_FULL`, `ALREADY_REVIEWED`, `WIP_LIMIT_REACHED` | конфликт состояния |
-| 422 | `VALIDATION_ERROR`, `SELF_REVIEW`, `SPRINT_CLOSED` | неверные данные или закрытый спринт |
+| 405 | `METHOD_NOT_ALLOWED` | метод не поддерживается для этого пути (v1.2; раньше код был `NOT_FOUND`) |
+| 422 | `VALIDATION_ERROR`, `SELF_REVIEW`, `SPRINT_CLOSED` | неверные данные или закрытый спринт. Тело не JSON → ключ `_` в `details` |
+| 429 | `TOO_MANY_ATTEMPTS` | 5 неудачных входов с одного IP для одного email за 15 минут (v1.2); заголовок `Retry-After` в секундах |
 | 500 | `INTERNAL_ERROR` | ошибка сервера |
 
 `message` показывается пользователю как есть, поэтому в нём не должно быть stack trace и SQL.
@@ -131,4 +133,4 @@ CORS: бэкенд должен разрешить origin фронтенда, м
 |---|---|
 | 1.0.0 | Первая версия: auth, workspaces, tasks + RACI, peer reviews |
 | 1.1.0 | Should-фичи: `User.emailReminders` и `PATCH /me` с частичным обновлением; `Workspace.sprints`; `givenCount` в peer review summary; новый код ошибки `SPRINT_CLOSED` |
-| 1.2.0 | `Workspace.wipLimits` и его изменение через `PATCH /workspaces/{id}`; код `409 WIP_LIMIT_REACHED` (правило 11) |
+| 1.2.0 | `Workspace.wipLimits` и его изменение через `PATCH /workspaces/{id}`; код `409 WIP_LIMIT_REACHED` (правило 11). `429 TOO_MANY_ATTEMPTS` на `/auth/login`; `405` теперь с кодом `METHOD_NOT_ALLOWED`; ключ `_` в `details` для тела, которое не JSON |

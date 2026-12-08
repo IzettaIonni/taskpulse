@@ -1,4 +1,12 @@
 # On the VPS {$DOMAIN} is ":80": plain HTTP behind the shared edge Caddy, which serves taskpulse.izettaioni.fvds.ru.
+{
+	servers {
+		# The edge Caddy reaches us over a private Docker network: keep the client IP it puts in X-Forwarded-For
+		# (the API's login rate limit is keyed by it). Internet clients are never in private ranges.
+		trusted_proxies static private_ranges
+	}
+}
+
 {$DOMAIN} {
 	encode zstd gzip
 

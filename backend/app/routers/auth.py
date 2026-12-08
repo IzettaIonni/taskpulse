@@ -1,5 +1,5 @@
 """/auth/* and /me."""
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, Depends, Request, Response
 from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session as DbSession
@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session as DbSession
 from app import errors, models
 from app.db import Db
 from app.ids import new_id
+from app.ratelimit import login_limiter
 from app.schemas import LoginIn, RegisterIn, SessionOut, UpdateMeIn, UserOut
 from app.security import (DUMMY_HASH, bearer_token, current_user, hash_password, hash_token, issue_session,
                           verify_password)
@@ -34,14 +35,21 @@ def register(body: RegisterIn, db: Db):
 
 
 @router.post("/auth/login", response_model=SessionOut)
-def login(body: LoginIn, db: Db):
+def login(body: LoginIn, request: Request, db: Db):
     email = body.email.strip().lower()
     if not email or not body.password:
         raise errors.validation({"email": "Email and password are required."})
+    # Client IP: behind Caddy, uvicorn --proxy-headers takes it from X-Forwarded-For.
+    key = (request.client.host if request.client else "unknown", email)
+    wait = login_limiter.retry_after(key)
+    if wait is not None:  # checked before bcrypt: a blocked guesser costs no CPU
+        raise errors.too_many_attempts(wait)
     user = db.execute(select(models.User).where(models.User.email == email)).scalar_one_or_none()
     ok = verify_password(body.password, user.password_hash if user else DUMMY_HASH)
     if not user or not ok:
+        login_limiter.fail(key)
         raise errors.invalid_credentials()
+    login_limiter.reset(key)
     token = issue_session(db, user)
     return SessionOut(token=token, user=UserOut.model_validate(user))
 

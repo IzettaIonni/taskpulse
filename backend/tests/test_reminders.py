@@ -97,7 +97,7 @@ def test_scheduler_starts_with_the_app_and_stops_on_shutdown(monkeypatch):
         return sched
 
     monkeypatch.setattr(reminders, "start_scheduler", spy)
-    settings = Settings(reminders_enabled=True, reminder_interval_minutes=60, database_url=get_settings().database_url)
+    settings = Settings(scheduler_enabled=True, reminders_enabled=True, reminder_interval_minutes=60, database_url=get_settings().database_url)
     with TestClient(create_app(settings)):
         assert len(started) == 1
         assert started[0].running and started[0].get_job("deadline-reminders") is not None
@@ -111,8 +111,23 @@ def test_scheduler_disabled_by_setting(monkeypatch):
     from app.main import create_app
 
     monkeypatch.setattr(reminders, "start_scheduler", lambda s: pytest.fail("scheduler must not start"))
-    with TestClient(create_app(Settings(reminders_enabled=False, database_url=get_settings().database_url))):
+    with TestClient(create_app(Settings(scheduler_enabled=False, database_url=get_settings().database_url))):
         pass
+
+
+def test_reminders_off_still_cleans_sessions(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from app.config import Settings
+    from app.main import create_app
+
+    started = []
+    real_start = reminders.start_scheduler
+    monkeypatch.setattr(reminders, "start_scheduler", lambda s: started.append(real_start(s)) or started[-1])
+    settings = Settings(scheduler_enabled=True, reminders_enabled=False, database_url=get_settings().database_url)
+    with TestClient(create_app(settings)):
+        assert started[0].get_job("deadline-reminders") is None
+        assert started[0].get_job("session-cleanup") is not None
 
 
 def test_process_killed_mid_run_does_not_resend_already_sent(client, monkeypatch):

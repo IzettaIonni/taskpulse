@@ -10,12 +10,14 @@ log = logging.getLogger("taskpulse")
 
 
 class ApiError(Exception):
-    def __init__(self, status: int, code: str, message: str, details: dict[str, str] | None = None):
+    def __init__(self, status: int, code: str, message: str, details: dict[str, str] | None = None,
+                 headers: dict[str, str] | None = None):
         super().__init__(message)
         self.status = status
         self.code = code
         self.message = message
         self.details = details
+        self.headers = headers
 
 
 def validation(details: dict[str, str], message: str | None = None) -> ApiError:
@@ -28,6 +30,13 @@ def unauthorized() -> ApiError:
 
 def invalid_credentials() -> ApiError:
     return ApiError(401, "INVALID_CREDENTIALS", "Incorrect email or password.")
+
+
+def too_many_attempts(retry_after: int) -> ApiError:
+    minutes = max(1, round(retry_after / 60))
+    return ApiError(429, "TOO_MANY_ATTEMPTS",
+                    f"Too many failed sign-in attempts. Try again in {minutes} minute{'s' if minutes != 1 else ''}.",
+                    headers={"Retry-After": str(retry_after)})
 
 
 def forbidden(message: str | None = None) -> ApiError:
@@ -60,8 +69,8 @@ def _validation_details(exc: RequestValidationError) -> dict[str, str]:
         # loc = ("body", "<field>", ...) for body fields; ("body",) for unparsable JSON.
         key = loc[1] if len(loc) > 1 and loc[0] in ("body", "query", "path") else "_"
         msg = e.get("msg", "Invalid value")
-        if e.get("type") == "json_invalid":
-            msg = "Request body is not valid JSON."
+        if e.get("type") == "json_invalid":  # loc holds a character position, not a field
+            key, msg = "_", "Request body is not valid JSON."
         msg = msg.removeprefix("Value error, ")  # our validators raise ValueError with ready-made messages
         details.setdefault(key, msg[:1].upper() + msg[1:])
     return details or {"_": "Invalid input."}
@@ -70,7 +79,7 @@ def _validation_details(exc: RequestValidationError) -> dict[str, str]:
 def install_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(ApiError)
     async def _api_error(_: Request, exc: ApiError):
-        return JSONResponse(error_body(exc.code, exc.message, exc.details), status_code=exc.status)
+        return JSONResponse(error_body(exc.code, exc.message, exc.details), status_code=exc.status, headers=exc.headers)
 
     @app.exception_handler(RequestValidationError)
     async def _validation_error(_: Request, exc: RequestValidationError):
@@ -85,7 +94,8 @@ def install_error_handlers(app: FastAPI) -> None:
             return JSONResponse(error_body("VALIDATION_ERROR", "Request body is not valid JSON.",
                                            {"_": "Request body is not valid JSON."}), status_code=422)
         if exc.status_code == 405:
-            return JSONResponse(error_body("NOT_FOUND", "This method is not supported here."), status_code=405)
+            return JSONResponse(error_body("METHOD_NOT_ALLOWED", "This method is not supported here."), status_code=405,
+                                headers=getattr(exc, "headers", None))
         return JSONResponse(error_body("INTERNAL_ERROR" if exc.status_code >= 500 else "VALIDATION_ERROR", str(exc.detail)), status_code=exc.status_code)
 
     @app.exception_handler(Exception)

@@ -30,7 +30,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(_: FastAPI):
         scheduler = None
-        if settings.reminders_enabled:
+        if settings.scheduler_enabled:
             from app.reminders import start_scheduler
             scheduler = start_scheduler(settings)  # single uvicorn worker → exactly one scheduler
         yield

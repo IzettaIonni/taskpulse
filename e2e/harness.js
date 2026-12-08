@@ -26,7 +26,7 @@ async function routeAssets(ctx) {
 }
 
 function backendEnv() {
-  return { ...process.env, DATABASE_URL: E2E_DB, APP_ENV: 'e2e', REMINDERS_ENABLED: 'false',
+  return { ...process.env, DATABASE_URL: E2E_DB, APP_ENV: 'e2e', REMINDERS_ENABLED: 'false', SCHEDULER_ENABLED: 'false',
     CORS_ORIGINS: JSON.stringify([`http://127.0.0.1:${STATIC_PORT}`]) };
 }
 

@@ -12,7 +12,7 @@ from email.message import EmailMessage
 from zoneinfo import ZoneInfo
 
 from apscheduler.schedulers.background import BackgroundScheduler
-from sqlalchemy import and_, exists, select
+from sqlalchemy import and_, delete, exists, select
 from sqlalchemy.orm import Session as DbSession
 
 from app import models
@@ -48,8 +48,11 @@ def send_email(settings: Settings, to: str, subject: str, body: str) -> None:
     msg = EmailMessage()
     msg["From"], msg["To"], msg["Subject"] = settings.smtp_from, to, subject
     msg.set_content(body)
-    with smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=20) as smtp:
-        smtp.starttls()
+    implicit_tls = settings.smtp_port == 465  # port 465 = TLS from the first byte; 587/25 = STARTTLS upgrade
+    smtp_cls = smtplib.SMTP_SSL if implicit_tls else smtplib.SMTP
+    with smtp_cls(settings.smtp_host, settings.smtp_port, timeout=20) as smtp:
+        if not implicit_tls:
+            smtp.starttls()
         if settings.smtp_user:
             smtp.login(settings.smtp_user, settings.smtp_password or "")
         smtp.send_message(msg)
@@ -73,22 +76,41 @@ def run_once(db: DbSession, settings: Settings, today: date) -> int:
     return sent
 
 
+def cleanup_sessions(db: DbSession, now: datetime) -> int:
+    """Deletes sessions that expired more than a day ago (kept a day so a just-expired token still reads as
+    'session expired' rather than vanishing mid-request). Returns how many were removed."""
+    res = db.execute(delete(models.Session).where(models.Session.expires_at < now - timedelta(days=1)))
+    return res.rowcount or 0
+
+
 def today_in(settings: Settings) -> date:
     return datetime.now(ZoneInfo(settings.reminder_timezone)).date()
 
 
 def start_scheduler(settings: Settings) -> BackgroundScheduler:
+    """Hourly housekeeping (always) and deadline reminders (when REMINDERS_ENABLED)."""
     from app.db import SessionLocal
 
-    def job() -> None:
+    def reminders_job() -> None:
         with SessionLocal() as db:
             n = run_once(db, settings, today_in(settings))
             db.commit()
         if n:
             log.info("Sent %d deadline reminder(s)", n)
 
+    def cleanup_job() -> None:
+        with SessionLocal() as db:
+            n = cleanup_sessions(db, datetime.now(ZoneInfo("UTC")))
+            db.commit()
+        if n:
+            log.info("Removed %d expired session(s)", n)
+
     scheduler = BackgroundScheduler(timezone=settings.reminder_timezone)
-    scheduler.add_job(job, "interval", minutes=settings.reminder_interval_minutes, id="deadline-reminders",
-                      next_run_time=datetime.now(ZoneInfo(settings.reminder_timezone)), coalesce=True, max_instances=1)
+    now = datetime.now(ZoneInfo(settings.reminder_timezone))
+    if settings.reminders_enabled:
+        scheduler.add_job(reminders_job, "interval", minutes=settings.reminder_interval_minutes, id="deadline-reminders",
+                          next_run_time=now, coalesce=True, max_instances=1)
+    scheduler.add_job(cleanup_job, "interval", hours=1, id="session-cleanup", next_run_time=now,
+                      coalesce=True, max_instances=1)
     scheduler.start()
     return scheduler

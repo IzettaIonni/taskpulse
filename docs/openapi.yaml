@@ -52,6 +52,10 @@ paths:
     post:
       tags: [Auth]
       summary: Start a session
+      description: |
+        5 failed attempts for the same email from the same client IP within 15 minutes block further attempts
+        from that IP for that email until the oldest failure leaves the window (429 TOO_MANY_ATTEMPTS,
+        `Retry-After` in seconds). A successful login resets the count. Since v1.2.
       security: []
       requestBody:
         required: true
@@ -66,6 +70,15 @@ paths:
               schema: { $ref: '#/components/schemas/Session' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '422': { $ref: '#/components/responses/ValidationError' }
+        '429':
+          description: Too many failed attempts (TOO_MANY_ATTEMPTS)
+          headers:
+            Retry-After:
+              description: Seconds until the next attempt is allowed
+              schema: { type: integer, minimum: 1 }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
 
   /auth/logout:
     post:
@@ -446,6 +459,8 @@ components:
                 - SELF_REVIEW
                 - SPRINT_CLOSED
                 - WIP_LIMIT_REACHED
+                - TOO_MANY_ATTEMPTS
+                - METHOD_NOT_ALLOWED
                 - INTERNAL_ERROR
             message:
               type: string

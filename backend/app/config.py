@@ -14,6 +14,7 @@ class Settings(BaseSettings):
     cors_origins: list[str] = []
     contract_path: str = "../docs/openapi.yaml"
 
+    scheduler_enabled: bool = True   # hourly jobs: session cleanup, and reminders if enabled (tests turn it off)
     reminders_enabled: bool = True
     reminder_interval_minutes: int = 60
     reminder_timezone: str = "Asia/Almaty"
