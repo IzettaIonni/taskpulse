@@ -135,9 +135,9 @@ function showToast(message, type = 'info') {
   const container = document.getElementById('toast-container');
   if (!container) return;
   const colors = {
-    success: 'bg-emerald-600 text-white border-emerald-700',
+    success: 'bg-emerald-700 text-white border-emerald-800',
     error: 'bg-red-600 text-white border-red-700',
-    warning: 'bg-amber-500 text-white border-amber-600',
+    warning: 'bg-amber-700 text-white border-amber-800',
     info: 'bg-navy-900 text-white border-slate-700'
   };
   const el = document.createElement('div');
