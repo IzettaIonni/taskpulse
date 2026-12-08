@@ -13,6 +13,8 @@ window.TASKPULSE_CONFIG = (function () {
     apiMode: 'mock',
     apiBaseUrl: 'http://localhost:8080/api/v1',
     mockLatencyMs: 150,
+    // Live board: how often the open workspace is re-fetched (ms). 0 disables polling.
+    pollIntervalMs: 25000,
     features: {
       // Individual Contribution Score — Out of Scope per Project Charter §2.3.
       // Code is kept as an extension point; switch to true only after sponsor approval.
@@ -34,6 +36,7 @@ window.TASKPULSE_CONFIG = (function () {
     if (!deployed) { // local development only
       if (params.get('api') === 'http' || params.get('api') === 'mock') config.apiMode = params.get('api');
       if (params.get('base')) config.apiBaseUrl = params.get('base');
+      if (params.get('poll')) config.pollIntervalMs = Math.max(250, Number(params.get('poll')) || config.pollIntervalMs);
     }
     if (params.get('ics') === '1') config.features.ics = true;
   } catch (e) { /* ignore malformed URL */ }

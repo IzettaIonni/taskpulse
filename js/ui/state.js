@@ -154,7 +154,76 @@ function addIcs(stats, tasks) {
 // =========================================================================
 // DATA LOADING
 // =========================================================================
+// =========================================================================
+// LIVE UPDATES (polling)
+// The open workspace is re-fetched every CFG.pollIntervalMs and when the tab becomes visible again.
+// A poll never interrupts the user: it is skipped while a dialog is open, a card is being dragged,
+// or a form field on the page has focus (search box, peer-review comment).
+// =========================================================================
+let pollTimer = null;
+let lastSnapshot = null;
+let lastSyncAt = null;
+
+function snapshotOf(data) { return JSON.stringify(data); }
+
+function userIsBusy() {
+  if (ui.draggedTaskId) return true;
+  const modal = document.getElementById('modal-root');
+  if (modal && modal.innerHTML) return true;
+  const el = document.activeElement;
+  return !!(el && el.closest && el.closest('#app-main') && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
+}
+
+async function pollOnce() {
+  const wsId = store.wsId;
+  if (!wsId || !store.user || store.loadingWs || document.hidden || userIsBusy()) return;
+  try {
+    const sprint = ui.reviewSprint || undefined;
+    const [workspace, members, tasks, myReviews, reviewSummary] = await Promise.all([
+      api.getWorkspace(wsId), api.listMembers(wsId), api.listTasks(wsId),
+      api.listMyPeerReviews(wsId, sprint), api.getPeerReviewSummary(wsId, sprint)
+    ]);
+    if (store.wsId !== wsId || userIsBusy()) return; // user switched workspace or started typing meanwhile
+    lastSyncAt = Date.now();
+    const snap = snapshotOf([workspace, members, tasks, myReviews, reviewSummary]);
+    if (snap !== lastSnapshot) {
+      lastSnapshot = snap;
+      Object.assign(store, { workspace, members, tasks, myReviews, reviewSummary });
+      const idx = store.workspaces.findIndex(w => w.id === wsId);
+      if (idx !== -1) store.workspaces[idx] = workspace;
+      render();
+      checkDesktopReminders();
+    }
+    updateSyncLabel();
+  } catch (e) {
+    if (e && e.code === 'UNAUTHORIZED') handleError(e); // otherwise stay quiet; the next poll retries
+  }
+}
+
+function startPolling() {
+  if (pollTimer || !CFG.pollIntervalMs) return;
+  pollTimer = setInterval(pollOnce, CFG.pollIntervalMs);
+}
+
+function stopPolling() {
+  if (pollTimer) clearInterval(pollTimer);
+  pollTimer = null;
+  lastSnapshot = null;
+  lastSyncAt = null;
+}
+
+function updateSyncLabel() {
+  const el = document.getElementById('sync-label');
+  if (!el || !lastSyncAt) return;
+  const sec = Math.round((Date.now() - lastSyncAt) / 1000);
+  el.textContent = sec < 10 ? 'Updated just now' : sec < 60 ? `Updated ${sec}s ago` : `Updated ${Math.round(sec / 60)} min ago`;
+}
+
+document.addEventListener('visibilitychange', () => { if (!document.hidden) pollOnce(); });
+setInterval(updateSyncLabel, 5000);
+
 function clearSession() {
+  stopPolling();
   store.user = null;
   store.workspaces = [];
   store.wsId = null;
@@ -218,6 +287,9 @@ async function loadWorkspace(wsId) {
       api.getPeerReviewSummary(wsId, sprint)
     ]));
     Object.assign(store, { workspace, members, tasks, myReviews, reviewSummary });
+    lastSnapshot = snapshotOf([workspace, members, tasks, myReviews, reviewSummary]);
+    lastSyncAt = Date.now();
+    startPolling();
     const idx = store.workspaces.findIndex(w => w.id === wsId);
     if (idx !== -1) store.workspaces[idx] = workspace;
     if (ui.tab === 'analytics' && !CFG.features.ics) ui.tab = 'board';

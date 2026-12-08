@@ -84,6 +84,7 @@ function render() {
   main.classList.toggle('pointer-events-none', !!store.loadingWs);
   if (setRegion('app-main', renderMain())) bindMainHandlers();
   setRegion('app-footer', renderFooter());
+  updateSyncLabel();
 }
 
 function bindMainHandlers() {

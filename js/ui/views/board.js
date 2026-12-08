@@ -94,7 +94,7 @@ function renderKanbanView() {
       <div class="flex flex-wrap items-end justify-between gap-2 mb-4">
         <div>
           <h1 class="text-lg font-extrabold text-slate-900">${esc(store.workspace.name)}</h1>
-          <p class="text-xs text-slate-500">${esc(store.workspace.currentSprint)} · ${done}/${store.tasks.length} tasks done</p>
+          <p class="text-xs text-slate-500">${esc(store.workspace.currentSprint)} · ${done}/${store.tasks.length} tasks done · <span id="sync-label">Live</span></p>
         </div>
       </div>
       ${renderMyReminderBanner(readOnly)}
