@@ -5,8 +5,56 @@
 // =========================================================================
 // RENDER: AUTH
 // =========================================================================
+/** "Forgot password?" (ask for a link) and the page the emailed link opens (#/reset/<token>). Contract v1.2. */
+function renderPasswordPanel(mode) {
+  const back = `<button type="button" onclick="leavePasswordReset('login')" class="font-semibold text-indigo-700 hover:underline">Back to sign in</button>`;
+  if (mode === 'reset') {
+    return `
+      <h2 class="text-xl font-bold text-slate-900 mb-1">Choose a new password</h2>
+      <p class="text-xs text-slate-600 mb-5">You will be signed out on every device and can sign in with the new password right away.</p>
+      <form id="reset-form" class="space-y-4" novalidate>
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1" for="rp-pass">New password</label>
+          <input id="rp-pass" type="password" name="password" required minlength="8" maxlength="128" autocomplete="new-password" class="${inputCls}" />
+          <p class="text-[11px] text-slate-500 mt-1">At least 8 characters.</p>
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1" for="rp-pass2">Repeat the new password</label>
+          <input id="rp-pass2" type="password" name="confirm" required autocomplete="new-password" class="${inputCls}" />
+        </div>
+        ${errorBox()}
+        <button type="submit" class="w-full py-2.5 px-4 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-sm rounded-xl shadow-sm">Set new password</button>
+        <p class="text-xs text-slate-600 text-center"><button type="button" onclick="leavePasswordReset('forgot')" class="font-semibold text-indigo-700 hover:underline">Ask for a new link</button> · ${back}</p>
+      </form>`;
+  }
+  if (ui.resetSentTo) {
+    const demoLink = api.mode === 'mock' && api.lastResetLink;
+    return `
+      <h2 class="text-xl font-bold text-slate-900 mb-4">Check your email</h2>
+      <div id="reset-sent" role="status" class="p-4 rounded-xl bg-indigo-50 border border-indigo-200 text-sm text-slate-800">
+        If an account exists for <b>${esc(ui.resetSentTo)}</b>, we have sent it a link to choose a new password.
+        The link works once, for 60 minutes. Nothing arrived? Check the spam folder or ask again in a few minutes.
+      </div>
+      ${api.mode === 'mock' ? `<p class="mt-4 text-[11px] text-slate-500">Demo mode: no email is sent.${demoLink ? ` <a href="${esc(demoLink)}" class="font-semibold text-indigo-700 hover:underline">Open the reset link</a>` : ''}</p>` : ''}
+      <p class="mt-5 text-xs text-slate-600">${back}</p>`;
+  }
+  return `
+    <h2 class="text-xl font-bold text-slate-900 mb-1">Reset your password</h2>
+    <p class="text-xs text-slate-600 mb-5">Enter the email you registered with and we will send you a link to choose a new password.</p>
+    <form id="forgot-form" class="space-y-4" novalidate>
+      <div>
+        <label class="block text-xs font-semibold text-slate-700 mb-1" for="fp-email">University email</label>
+        <input id="fp-email" type="email" name="email" required autocomplete="email" class="${inputCls}" />
+      </div>
+      ${errorBox()}
+      <button type="submit" class="w-full py-2.5 px-4 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-sm rounded-xl shadow-sm">Send reset link</button>
+      <p class="text-xs text-slate-600 text-center">${back}</p>
+    </form>`;
+}
+
 function renderAuthScreen() {
-  const isLogin = ui.authMode === 'login';
+  const mode = ui.resetToken ? 'reset' : ui.authMode;
+  const isLogin = mode === 'login';
   const demo = api.mode === 'mock' ? api.demoAccounts : [];
   return `
     <div class="min-h-screen bg-gradient-to-br from-navy-900 via-indigo-950 to-slate-900 flex items-center justify-center p-4">
@@ -24,6 +72,7 @@ function renderAuthScreen() {
           </div>
         </div>
         <div class="lg:col-span-7 p-8">
+          ${mode === 'forgot' || mode === 'reset' ? renderPasswordPanel(mode) : `
           <div class="flex items-center justify-between mb-6 gap-3">
             <h2 class="text-xl font-bold text-slate-900">${isLogin ? 'Sign in' : 'Create account'}</h2>
             <div class="inline-flex p-1 rounded-xl bg-slate-100 text-xs font-semibold" role="group" aria-label="Sign in or create an account">
@@ -44,7 +93,7 @@ function renderAuthScreen() {
             <div>
               <label class="block text-xs font-semibold text-slate-700 mb-1" for="au-pass">Password</label>
               <input id="au-pass" type="password" name="password" required ${!isLogin ? 'minlength="8"' : ''} autocomplete="${isLogin ? 'current-password' : 'new-password'}" class="${inputCls}" />
-              ${!isLogin ? '<p class="text-[11px] text-slate-500 mt-1">At least 8 characters.</p>' : ''}
+              ${!isLogin ? '<p class="text-[11px] text-slate-500 mt-1">At least 8 characters.</p>' : '<div class="text-right mt-1.5"><button type="button" onclick="showForgotPassword()" class="text-xs font-semibold text-indigo-700 hover:underline">Forgot password?</button></div>'}
             </div>
             ${!isLogin ? `
               <div>
@@ -71,7 +120,7 @@ function renderAuthScreen() {
                     </div>
                   </button>`).join('')}
               </div>
-            </div>` : ''}
+            </div>` : ''}`}
         </div>
       </div>
     </div>`;

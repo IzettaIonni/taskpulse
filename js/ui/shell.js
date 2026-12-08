@@ -61,12 +61,15 @@ function render() {
     root.innerHTML = renderLoading('Loading TaskPulse…');
     return;
   }
-  if (!store.user) {
+  if (!store.user || ui.resetToken) {   // a reset link opens its page even in a signed-in browser
     root.dataset.mode = 'auth';
     root.innerHTML = renderAuthScreen();
-    const authForm = document.getElementById('auth-form');
-    authForm.addEventListener('submit', handleAuthSubmit);
-    bindLiveValidation(authForm);
+    for (const [id, handler] of [['auth-form', handleAuthSubmit], ['forgot-form', handleForgotSubmit], ['reset-form', handleResetSubmit]]) {
+      const form = document.getElementById(id);
+      if (!form) continue;
+      form.addEventListener('submit', handler);
+      bindLiveValidation(form);
+    }
     return;
   }
 

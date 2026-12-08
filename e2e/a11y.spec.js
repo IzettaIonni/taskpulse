@@ -29,6 +29,11 @@ async function axeCheck(p, label) {
   const p = await ctx.newPage();
   await p.goto(h.URL); await p.waitForSelector('#auth-form');
   await axeCheck(p, 'auth');
+  await p.click('text=Forgot password?'); await p.waitForSelector('#forgot-form');
+  await axeCheck(p, 'forgot password');
+  await p.evaluate(() => { location.hash = '#/reset/' + 'x'.repeat(43); }); await p.waitForSelector('#reset-form');
+  await axeCheck(p, 'reset password');
+  await p.click('text=Back to sign in'); await p.waitForSelector('#auth-form');
 
   await h.demoLogin(p, 'Demo PM'); await p.waitForSelector('.task-card');
   await axeCheck(p, 'board');

@@ -19,6 +19,13 @@ class Settings(BaseSettings):
     reminder_interval_minutes: int = 60
     reminder_timezone: str = "Asia/Almaty"
 
+    # Origin used in password-reset links, e.g. https://taskpulse.example.com. Empty = the origin the request came to.
+    public_url: str | None = None
+    reset_token_ttl_minutes: int = 60
+    # Test-only: "file" appends "<email> <link>" lines to reset_token_file. Ignored when APP_ENV=production.
+    reset_token_sink: str | None = None
+    reset_token_file: str = "/tmp/taskpulse-reset-links.txt"
+
     smtp_host: str | None = None
     smtp_port: int = 587
     smtp_user: str | None = None

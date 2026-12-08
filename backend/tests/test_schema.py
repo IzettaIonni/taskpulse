@@ -5,7 +5,7 @@ from tests.conftest import alembic_config
 
 EXPECTED_TABLES = {
     "users", "sessions", "workspaces", "memberships", "tasks",
-    "peer_reviews", "reminder_log", "alembic_version",
+    "peer_reviews", "reminder_log", "password_resets", "alembic_version",
 }
 
 
@@ -27,3 +27,8 @@ def test_review_rating_and_uniqueness_constraints_exist(db_engine):
     assert "technical" in checks and "reliability" in checks
     uniques = [set(u["column_names"]) for u in insp.get_unique_constraints("peer_reviews")]
     assert {"workspace_id", "sprint", "reviewer_id", "reviewee_id"} in uniques
+
+
+def test_wip_limits_column_defaults_to_empty(db_engine):
+    cols = {c["name"]: c for c in inspect(db_engine).get_columns("workspaces")}
+    assert "wip_limits" in cols and not cols["wip_limits"]["nullable"]

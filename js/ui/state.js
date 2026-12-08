@@ -355,6 +355,12 @@ function selectTab(tab) {
 const ROUTE_RE = /^#\/ws\/([^/]+)(?:\/(board|peer|instructor|teams|analytics)|\/task\/([^/]+))?\/?$/;
 let pendingRoute = parseHash(location.hash); // a link opened before signing in
 let lastRouteHash = location.hash;            // Back fires both popstate and hashchange: handle each address once
+ui.resetToken = resetTokenFromHash();         // #/reset/<token>: the link from a password-reset email
+
+function resetTokenFromHash() {
+  const m = /^#\/reset\/([A-Za-z0-9_-]{16,200})$/.exec(location.hash || '');
+  return m ? m[1] : null;
+}
 
 function parseHash(hash) {
   const m = ROUTE_RE.exec(hash || '');
@@ -423,6 +429,8 @@ async function applyPendingRoute() {
 function onLocationChange() {
   if (location.hash === lastRouteHash) return;
   lastRouteHash = location.hash;
+  const resetToken = resetTokenFromHash();
+  if (resetToken) { ui.resetToken = resetToken; render(); return; }
   const route = parseHash(location.hash);
   if (!store.user) { pendingRoute = route; return; }
   if (route) applyRoute(route);

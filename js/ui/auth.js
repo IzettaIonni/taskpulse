@@ -44,6 +44,69 @@ async function handleAuthSubmit(e) {
   if (store.user) render(); // on failure keep the form and its error message on screen
 }
 
+// ---- Password reset (contract v1.2) ----
+function showForgotPassword() {
+  ui.authMode = 'forgot';
+  ui.resetSentTo = null;
+  render();
+  const input = document.getElementById('fp-email');
+  if (input) input.focus();
+}
+
+function leavePasswordReset(mode) {
+  ui.resetToken = null;
+  ui.resetSentTo = null;
+  ui.authMode = mode;
+  if (/^#\/reset\//.test(location.hash)) clearHash();
+  render();
+}
+
+async function handleForgotSubmit(e) {
+  e.preventDefault();
+  const f = e.target;
+  const email = formControl(f, 'email').value.trim();
+  if (!validateForm(f, [
+    ['email', email.length > 0, 'Enter your email.'],
+    ['email', EMAIL_RE.test(email), 'This doesn’t look like an email address (name@university.kz).']
+  ])) return;
+  await withButton(f.querySelector('button[type="submit"]'), async () => {
+    try {
+      await track(api.requestPasswordReset({ email }));
+      ui.resetSentTo = email;
+      render();
+    } catch (err) {
+      handleError(err, { form: f });
+    }
+  });
+}
+
+async function handleResetSubmit(e) {
+  e.preventDefault();
+  const f = e.target;
+  const password = formControl(f, 'password').value;
+  const confirm = formControl(f, 'confirm').value;
+  if (!validateForm(f, [
+    ['password', password.length >= 8, `Password is too short: ${password.length}/8 characters.`],
+    ['confirm', confirm === password, 'The two passwords don’t match.']
+  ])) return;
+  await withButton(f.querySelector('button[type="submit"]'), async () => {
+    try {
+      await track(api.confirmPasswordReset({ token: ui.resetToken, newPassword: password }));
+    } catch (err) {
+      handleError(err, { form: f });
+      return;
+    }
+    // Every session of the account is revoked by the server; drop ours too.
+    if (store.user || api.hasSession()) { try { await api.logout(); } catch (err) { /* token already revoked */ } }
+    clearSession();
+    ui.resetToken = null;
+    ui.authMode = 'login';
+    clearHash();
+    showToast('Password changed. Sign in with your new password.', 'success');
+    render();
+  });
+}
+
 async function demoLogin(email) {
   try {
     const session = await track(api.login({ email, password: api.demoPassword }));

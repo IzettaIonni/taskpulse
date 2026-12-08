@@ -313,6 +313,38 @@
       }, { write: true });
     }
 
+    /** Contract v1.2. No email in demo mode: the link is kept in `lastResetLink` and offered on screen. */
+    requestPasswordReset(input = {}) {
+      return this._run(db => {
+        const email = trim(input.email || '').toLowerCase();
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw err.validation({ email: 'Enter a valid email address.' });
+        this.lastResetLink = null;
+        const user = db.users.find(u => u.email === email);
+        if (!user) return null;                       // same answer either way
+        const token = Array.from(crypto.getRandomValues(new Uint8Array(32)), b => b.toString(16).padStart(2, '0')).join('');
+        db.passwordResets = (db.passwordResets || []).concat({ token, userId: user.id, expiresAt: Date.now() + 60 * 60000, usedAt: null });
+        this.lastResetLink = `#/reset/${token}`;
+        return null;
+      }, { write: true });
+    }
+
+    confirmPasswordReset(input = {}) {
+      return this._run(db => {
+        const resets = db.passwordResets || [];
+        const r = resets.find(x => x.token === input.token);
+        if (!r || r.usedAt || r.expiresAt <= Date.now()) {
+          throw new ApiError(422, 'INVALID_RESET_TOKEN', 'This reset link is invalid or has expired. Ask for a new one.');
+        }
+        const pass = input.newPassword;
+        if (typeof pass !== 'string' || pass.length < 8 || pass.length > 128) throw err.validation({ newPassword: 'Password must be at least 8 characters.' });
+        const user = db.users.find(u => u.id === r.userId);
+        user.password = pass;
+        resets.filter(x => x.userId === user.id && !x.usedAt).forEach(x => { x.usedAt = Date.now(); });
+        for (const [tok, uid] of Object.entries(db.sessions)) if (uid === user.id) delete db.sessions[tok];
+        return null;
+      }, { write: true });
+    }
+
     getMe() { return this._run(db => userDto(this._me(db))); }
 
     updateMe(input = {}) {

@@ -18,6 +18,7 @@ const URL = TARGET === 'http' ? `${PAGE}?api=http&base=${encodeURIComponent(API_
 const E2E_DB = process.env.E2E_DATABASE_URL || 'postgresql+psycopg://postgres@localhost:5433/taskpulse_e2e';
 
 const CSS_FILE = path.join(__dirname, '.cache', 'tailwind.css');
+const RESET_FILE = path.join(__dirname, '.cache', 'reset-links.txt'); // test-only sink for reset links (http mode)
 const CSS = fs.existsSync(CSS_FILE) ? fs.readFileSync(CSS_FILE, 'utf8') : '';
 
 // Styles are built into css/tailwind.css (no CDN). Only Google Fonts is stubbed so the suites run offline.
@@ -27,6 +28,7 @@ async function routeAssets(ctx) {
 
 function backendEnv() {
   return { ...process.env, DATABASE_URL: E2E_DB, APP_ENV: 'e2e', REMINDERS_ENABLED: 'false', SCHEDULER_ENABLED: 'false',
+    RESET_TOKEN_SINK: 'file', RESET_TOKEN_FILE: RESET_FILE,
     CORS_ORIGINS: JSON.stringify([`http://127.0.0.1:${STATIC_PORT}`]) };
 }
 
@@ -49,4 +51,4 @@ async function demoLogin(page, label) {
   await page.click('#auth-form button[type=submit]');
 }
 
-module.exports = { ROOT, TARGET, STATIC_PORT, API_PORT, API_BASE, PAGE, URL, E2E_DB, CSS, CSS_FILE, routeAssets, reset, demoLogin, backendEnv };
+module.exports = { ROOT, TARGET, STATIC_PORT, API_PORT, API_BASE, PAGE, URL, E2E_DB, CSS, CSS_FILE, RESET_FILE, routeAssets, reset, demoLogin, backendEnv };

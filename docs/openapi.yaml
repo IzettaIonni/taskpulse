@@ -80,6 +80,51 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
 
+  /auth/password-reset:
+    post:
+      tags: [Auth]
+      summary: Email a one-time password reset link
+      description: |
+        Always 204, whether or not the email has an account (no enumeration). If it does, a link
+        `<origin>/#/reset/<token>` valid for 60 minutes is emailed. At most 3 emails per client IP and email
+        in 15 minutes; extra requests are accepted and ignored. Since v1.2.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties:
+                email: { type: string, format: email }
+      responses:
+        '204': { description: Accepted }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
+  /auth/password-reset/confirm:
+    post:
+      tags: [Auth]
+      summary: Set a new password with a reset token
+      description: |
+        The token works once and expires after 60 minutes; using it voids the account's other reset links and
+        signs the account out everywhere (all sessions revoked). Invalid, used or expired → 422 INVALID_RESET_TOKEN.
+        A new password that fails validation (422 VALIDATION_ERROR) does not use up the token. Since v1.2.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token, newPassword]
+              properties:
+                token: { type: string }
+                newPassword: { type: string, minLength: 8, maxLength: 128 }
+      responses:
+        '204': { description: Password changed; sign in with the new password }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
   /auth/logout:
     post:
       tags: [Auth]
@@ -408,7 +453,7 @@ components:
 
   responses:
     ValidationError:
-      description: Input failed validation (code VALIDATION_ERROR, or a specific rule code such as SELF_REVIEW or SPRINT_CLOSED)
+      description: Input failed validation (code VALIDATION_ERROR, or a specific rule code such as SELF_REVIEW, SPRINT_CLOSED or INVALID_RESET_TOKEN)
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
@@ -460,6 +505,7 @@ components:
                 - SPRINT_CLOSED
                 - WIP_LIMIT_REACHED
                 - TOO_MANY_ATTEMPTS
+                - INVALID_RESET_TOKEN
                 - METHOD_NOT_ALLOWED
                 - INTERNAL_ERROR
             message:

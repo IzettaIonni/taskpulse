@@ -76,6 +76,8 @@
       try { await this.request('POST', '/auth/logout'); } finally { tokenStore.set(null); }
       return null;
     }
+    requestPasswordReset(input) { return this.request('POST', '/auth/password-reset', input, { auth: false }); }
+    confirmPasswordReset(input) { return this.request('POST', '/auth/password-reset/confirm', input, { auth: false }); }
     getMe() { return this.request('GET', '/me'); }
     updateMe(input) { return this.request('PATCH', '/me', input); }
 

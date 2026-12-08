@@ -57,9 +57,18 @@ class LoginLimiter:
         with self._lock:
             self._failures.pop(key, None)
 
+    def reset_email(self, email: str) -> None:
+        """After a password reset the account owner should not stay locked out by earlier failures."""
+        with self._lock:
+            for k in [k for k in self._failures if k[1] == email]:
+                del self._failures[k]
+
     def clear(self) -> None:
         with self._lock:
             self._failures.clear()
 
 
 login_limiter = LoginLimiter()
+
+# Reset-link requests: at most 3 emails per (client IP, email) in 15 minutes; extra requests still get 204.
+reset_limiter = LoginLimiter(max_failures=3)

@@ -50,6 +50,31 @@ class SessionOut(CamelModel):
     user: UserOut
 
 
+def _new_password(v: str) -> str:
+    if not 8 <= len(v) <= 128:
+        raise ValueError("Password must be at least 8 characters.")
+    return v
+
+
+class PasswordResetIn(CamelModel):
+    email: str
+
+    @field_validator("email")
+    @classmethod
+    def _email(cls, v: str) -> str:
+        v = v.strip().lower()
+        if len(v) > 120 or not EMAIL_RE.match(v):
+            raise ValueError("Enter a valid email address.")
+        return v
+
+
+class PasswordResetConfirmIn(CamelModel):
+    token: str
+    new_password: str
+
+    _p = field_validator("new_password")(_new_password)
+
+
 class RegisterIn(CamelModel):
     full_name: str
     email: str

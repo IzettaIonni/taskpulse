@@ -53,6 +53,7 @@ def clean_tables(database):
     try:
         from app import ratelimit
         ratelimit.login_limiter.clear()
+        ratelimit.reset_limiter.clear()
     except ImportError:
         pass
     yield
