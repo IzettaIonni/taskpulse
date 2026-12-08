@@ -20,12 +20,8 @@ const E2E_DB = process.env.E2E_DATABASE_URL || 'postgresql+psycopg://postgres@lo
 const CSS_FILE = path.join(__dirname, '.cache', 'tailwind.css');
 const CSS = fs.existsSync(CSS_FILE) ? fs.readFileSync(CSS_FILE, 'utf8') : '';
 
-// Tailwind's CDN is replaced by a locally built stylesheet so the suites also run offline.
+// Styles are built into css/tailwind.css (no CDN). Only Google Fonts is stubbed so the suites run offline.
 async function routeAssets(ctx) {
-  await ctx.route('https://cdn.tailwindcss.com/**', r => r.fulfill({
-    contentType: 'application/javascript',
-    body: `window.tailwind={};document.addEventListener('DOMContentLoaded',()=>{const s=document.createElement('style');s.textContent=${JSON.stringify(CSS)};document.head.prepend(s);});`
-  }));
   await ctx.route('https://fonts.googleapis.com/**', r => r.fulfill({ contentType: 'text/css', body: '' }));
 }
 

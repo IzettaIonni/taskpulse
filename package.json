@@ -1,0 +1,12 @@
+{
+  "name": "taskpulse",
+  "private": true,
+  "description": "TaskPulse frontend tooling. The app itself needs no build; only the stylesheet is compiled.",
+  "scripts": {
+    "build:css": "tailwindcss -c tailwind.config.js -i css/tailwind.input.css -o css/tailwind.css --minify",
+    "test:e2e": "TARGET=mock node e2e/run.js && TARGET=http node e2e/run.js"
+  },
+  "devDependencies": {
+    "tailwindcss": "3.4.17"
+  }
+}

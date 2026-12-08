@@ -18,6 +18,9 @@ const ok = (n, c, extra = '') => results.push(`${c ? 'PASS' : 'FAIL'}  ${n}${ext
   const shot = (n) => p.screenshot({ path: `${__dirname}/shots/${n}.png` });
 
   await p.goto(URL); await p.waitForSelector('#auth-form'); await shot('01-auth');
+  ok('no CDN stylesheet in index.html', !fs.readFileSync(require('path').join(h.ROOT, 'index.html'), 'utf8').includes('cdn.tailwindcss.com'));
+  ok('page is styled without any CDN', (await p.$eval('#auth-form button[type=submit]', el => getComputedStyle(el).borderTopLeftRadius)) !== '0px');
+  ok('favicon is declared', await p.$('link[rel="icon"]') !== null);
   ok('auth screen renders', h.TARGET === 'mock' ? await p.isVisible('text=Demo accounts') : await p.isVisible('#auth-form'));
 
   await p.fill('#au-email', 'pm@demo.test'); await p.fill('#au-pass', 'wrong'); await p.click('#auth-form button[type=submit]');

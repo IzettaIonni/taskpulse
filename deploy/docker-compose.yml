@@ -41,6 +41,7 @@ services:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       # Only the static frontend is exposed — never the repo root (backend code, .git, deploy/.env).
       - ../index.html:/srv/index.html:ro
+      - ../favicon.svg:/srv/favicon.svg:ro
       - ../css:/srv/css:ro
       - ../js:/srv/js:ro
       - caddy_data:/data

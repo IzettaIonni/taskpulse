@@ -63,7 +63,6 @@ async function startBackend() {
 }
 
 (async () => {
-  buildCss();
   fs.mkdirSync(path.join(__dirname, 'shots'), { recursive: true });
   const server = await startStatic();
   const backend = h.TARGET === 'http' ? await startBackend() : null;
