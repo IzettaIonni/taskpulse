@@ -40,7 +40,7 @@ function renderTaskCard(task, colIdx, readOnly) {
         <button type="button" onclick="openTaskModal(${js(task.id)})" aria-label="${readOnly ? 'View task' : 'Edit task'}" class="p-1 rounded-lg text-slate-500 hover:text-indigo-600 hover:bg-slate-100">${Icons.edit}</button>
       </div>
       <h4 onclick="openTaskModal(${js(task.id)})" class="text-sm font-bold text-slate-900 leading-snug cursor-pointer hover:text-indigo-700">${esc(task.title)}</h4>
-      ${task.description ? `<p class="text-xs text-slate-500 mt-1 line-clamp-2">${esc(task.description)}</p>` : ''}
+      ${task.description ? `<p class="text-xs text-slate-500 mt-1 line-clamp-1 md:line-clamp-2">${esc(task.description)}</p>` : ''}
       <div class="flex flex-wrap items-center gap-1.5 mt-3">
         <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200" title="Responsible"><b>R:</b> ${esc(memberName(task.raci.responsibleId))}</span>
         <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-amber-50 text-amber-800 border border-amber-300" title="Accountable"><b>A:</b> ${esc(memberName(task.raci.accountableId))}</span>
@@ -51,7 +51,13 @@ function renderTaskCard(task, colIdx, readOnly) {
           ${Icons.calendar} ${esc(task.status === 'done' ? 'Completed' : ds.label)}
         </div>
         ${!readOnly ? `
-          <div class="flex items-center gap-1">
+          <label class="md:hidden">
+            <span class="sr-only">Move task to column</span>
+            <select aria-label="Move task to column" onchange="moveTask(${js(task.id)}, this.value)" class="text-xs font-semibold text-slate-700 bg-white border border-slate-300 rounded-lg px-2 py-1.5">
+              ${COLUMNS.map(c => `<option value="${c.id}" ${c.id === task.status ? 'selected' : ''}>${c.id === task.status ? 'Move to…' : c.label}</option>`).join('')}
+            </select>
+          </label>
+          <div class="hidden md:flex items-center gap-1">
             <button type="button" onclick="stepTaskColumn(${js(task.id)}, -1)" ${colIdx === 0 ? 'disabled' : ''} aria-label="Move left" class="p-1 rounded-lg border border-slate-200 text-slate-600 hover:bg-indigo-50 disabled:opacity-30 disabled:pointer-events-none">${Icons.arrowLeft}</button>
             <button type="button" onclick="stepTaskColumn(${js(task.id)}, 1)" ${colIdx === COLUMNS.length - 1 ? 'disabled' : ''} aria-label="Move right" class="p-1 rounded-lg border border-slate-200 text-slate-600 hover:bg-indigo-50 disabled:opacity-30 disabled:pointer-events-none">${Icons.arrowRight}</button>
           </div>` : ''}
@@ -129,6 +135,12 @@ function renderMyReminderBanner(readOnly) {
     </div>`;
 }
 
+/** Phones: the columns are a sideways strip; chips above it jump to a column. */
+function scrollToColumn(colId) {
+  const el = document.getElementById(`col-${colId}`);
+  if (el) el.scrollIntoView({ behavior: 'smooth', inline: 'start', block: 'nearest' });
+}
+
 function renderKanbanView() {
   const readOnly = isReadOnly();
   const members = seatMembers();
@@ -147,8 +159,9 @@ function renderKanbanView() {
       ${renderMyReminderBanner(readOnly)}
       ${renderOnboarding(readOnly)}
 
-      <div class="bg-white rounded-2xl border border-slate-200 p-3.5 mb-5 shadow-sm flex flex-wrap items-center justify-between gap-3">
-        <div class="flex flex-wrap items-center gap-2 flex-1 min-w-[240px]">
+      <div class="bg-white rounded-2xl border border-slate-200 p-3.5 mb-4 md:mb-5 shadow-sm flex flex-wrap items-center justify-between gap-3">
+        <button type="button" onclick="ui.filtersOpen = !ui.filtersOpen; render();" aria-expanded="${!!ui.filtersOpen}" aria-controls="filter-panel" class="md:hidden inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 rounded-xl">${Icons.search} Filters${anyFilter ? ' · on' : ''}</button>
+        <div id="filter-panel" class="${ui.filtersOpen ? 'flex' : 'hidden'} md:flex order-last md:order-none w-full md:w-auto flex-wrap items-center gap-2 flex-1 min-w-[240px]">
           <div class="relative flex-1 min-w-[180px] max-w-xs">
             <span class="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500">${Icons.search}</span>
             <label for="filter-search" class="sr-only">Search tasks</label>
@@ -171,11 +184,15 @@ function renderKanbanView() {
         ${!readOnly ? `<button type="button" onclick="openTaskModal(null, 'todo')" class="inline-flex items-center gap-1.5 px-4 py-2 text-xs sm:text-sm font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl shadow-sm shrink-0">${Icons.plus} New Task</button>` : ''}
       </div>
 
-      <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4 items-start">
+      <div id="column-chips" class="md:hidden flex gap-2 overflow-x-auto mb-3 pb-1" aria-label="Jump to column">
+        ${COLUMNS.map(col => `<button type="button" onclick="scrollToColumn(${js(col.id)})" class="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white border border-slate-200 text-xs font-semibold text-slate-700"><span class="w-2 h-2 rounded-full ${col.accent}" aria-hidden="true"></span>${col.label} <span class="text-slate-500">${filtered.filter(t => t.status === col.id).length}</span></button>`).join('')}
+      </div>
+
+      <div class="board-strip md:grid md:grid-cols-2 xl:grid-cols-4 gap-4 items-start">
         ${COLUMNS.map((col, colIdx) => {
           const colTasks = filtered.filter(t => t.status === col.id);
           return `
-            <section class="kanban-col bg-slate-100/80 rounded-2xl border-2 border-slate-200/80 p-3 flex flex-col gap-3" aria-label="${col.label}"
+            <section id="col-${col.id}" class="kanban-col bg-slate-100/80 rounded-2xl border-2 border-slate-200/80 p-3 flex flex-col gap-3" aria-label="${col.label}"
                 ${readOnly ? '' : `ondragover="event.preventDefault(); this.classList.add('drag-over');"
                 ondragleave="this.classList.remove('drag-over');"
                 ondrop="event.preventDefault(); this.classList.remove('drag-over'); if (ui.draggedTaskId) { moveTask(ui.draggedTaskId, ${js(col.id)}); ui.draggedTaskId = null; }"`}>

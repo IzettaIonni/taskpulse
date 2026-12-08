@@ -3,7 +3,15 @@ body {
   background-color: #F8FAFC;
   color: #0F172A;
 }
-.kanban-col { min-height: 460px; transition: background-color .15s ease, border-color .15s ease; }
+.kanban-col { min-height: 160px; transition: background-color .15s ease, border-color .15s ease; }
+@media (min-width: 768px) { .kanban-col { min-height: 460px; } }
+/* Phones: columns become a horizontal swipe strip, one column ≈ 85% of the screen. */
+@media (max-width: 767px) {
+  /* position: relative makes the strip the containing block of visually-hidden (absolutely positioned) labels inside
+     cards, so off-screen columns cannot widen the page. */
+  .board-strip { position: relative; display: flex; overflow-x: auto; scroll-snap-type: x mandatory; padding-bottom: 4px; }
+  .board-strip > .kanban-col { flex: 0 0 85%; scroll-snap-align: start; }
+}
 .kanban-col.drag-over { background-color: #EEF2FF; border-color: #6366F1; }
 .task-card { transition: transform .15s ease, box-shadow .15s ease; }
 .task-card:hover { box-shadow: 0 8px 20px -6px rgba(15, 23, 42, .12); }

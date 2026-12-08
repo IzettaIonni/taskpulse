@@ -147,6 +147,8 @@ function showToast(message, type = 'info') {
   el.innerHTML = isProblem
     ? `<span class="mt-0.5 shrink-0">${Icons.alert}</span><span class="flex-1"><span class="block font-bold">${type === 'error' ? 'Action failed' : 'Heads up'}</span>${esc(message)}</span>`
     : `<span class="flex-1">${esc(message)}</span>`;
+  el.title = 'Click to dismiss';
+  el.addEventListener('click', () => el.remove()); // on phones the toast sits over the header: let people clear it
   container.appendChild(el);
   setTimeout(() => {
     el.style.opacity = '0';
