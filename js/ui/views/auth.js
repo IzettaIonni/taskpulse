@@ -1,0 +1,78 @@
+/**
+ * TaskPulse — View: auth
+ * Classic script (no modules) so index.html also works from file://; load order is set in index.html.
+ */
+// =========================================================================
+// RENDER: AUTH
+// =========================================================================
+function renderAuthScreen() {
+  const isLogin = ui.authMode === 'login';
+  const demo = api.mode === 'mock' ? api.demoAccounts : [];
+  return `
+    <div class="min-h-screen bg-gradient-to-br from-navy-900 via-indigo-950 to-slate-900 flex items-center justify-center p-4">
+      <div class="w-full max-w-4xl grid grid-cols-1 lg:grid-cols-12 bg-white rounded-3xl shadow-2xl overflow-hidden">
+        <div class="lg:col-span-5 bg-gradient-to-br from-indigo-600 to-navy-900 p-8 text-white flex flex-col justify-between">
+          <div>
+            <div class="inline-flex items-center gap-2.5 px-3 py-1.5 rounded-full bg-white/10 border border-white/15 text-xs font-semibold mb-6">${Icons.logo}<span>PjM 101 · Group 11</span></div>
+            <h1 class="text-3xl font-extrabold tracking-tight">TaskPulse</h1>
+            <p class="text-indigo-200 text-sm mt-2 leading-relaxed">A lightweight workspace for university group projects: a Kanban board with RACI roles, deadlines and end-of-sprint peer reviews.</p>
+            <ul class="mt-6 space-y-2.5 text-xs text-indigo-100">
+              <li class="flex items-center gap-2"><span class="text-emerald-400">${Icons.check}</span> One Responsible and one Accountable per task</li>
+              <li class="flex items-center gap-2"><span class="text-emerald-400">${Icons.check}</span> Overdue and next-24h deadline highlights</li>
+              <li class="flex items-center gap-2"><span class="text-emerald-400">${Icons.check}</span> Read-only access for instructors</li>
+            </ul>
+          </div>
+        </div>
+        <div class="lg:col-span-7 p-8">
+          <div class="flex items-center justify-between mb-6 gap-3">
+            <h2 class="text-xl font-bold text-slate-900">${isLogin ? 'Sign in' : 'Create account'}</h2>
+            <div class="inline-flex p-1 rounded-xl bg-slate-100 text-xs font-semibold" role="tablist">
+              <button type="button" onclick="ui.authMode='login'; render();" class="px-3 py-1.5 rounded-lg ${isLogin ? 'bg-white text-indigo-700 shadow-sm' : 'text-slate-500'}">Sign In</button>
+              <button type="button" onclick="ui.authMode='register'; render();" class="px-3 py-1.5 rounded-lg ${!isLogin ? 'bg-white text-indigo-700 shadow-sm' : 'text-slate-500'}">Register</button>
+            </div>
+          </div>
+          <form id="auth-form" class="space-y-4" novalidate>
+            ${!isLogin ? `
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1" for="au-name">Full name</label>
+                <input id="au-name" name="fullName" required minlength="2" maxlength="80" autocomplete="name" class="${inputCls}" />
+              </div>` : ''}
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1" for="au-email">University email</label>
+              <input id="au-email" type="email" name="email" required autocomplete="email" class="${inputCls}" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1" for="au-pass">Password</label>
+              <input id="au-pass" type="password" name="password" required ${!isLogin ? 'minlength="8"' : ''} autocomplete="${isLogin ? 'current-password' : 'new-password'}" class="${inputCls}" />
+              ${!isLogin ? '<p class="text-[11px] text-slate-500 mt-1">At least 8 characters.</p>' : ''}
+            </div>
+            ${!isLogin ? `
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1" for="au-role">I am a</label>
+                <select id="au-role" name="accountRole" class="${selectCls}">
+                  <option value="student">Student</option>
+                  <option value="instructor">Instructor / TA (read-only)</option>
+                </select>
+              </div>` : ''}
+            ${errorBox()}
+            <button type="submit" class="w-full py-2.5 px-4 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-sm rounded-xl shadow-sm">${isLogin ? 'Sign In' : 'Create Account'}</button>
+          </form>
+          ${demo.length ? `
+            <div class="mt-6 pt-6 border-t border-slate-200">
+              <div class="text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">Demo accounts (mock backend)</div>
+              <p class="text-[11px] text-slate-500 mb-3">Sample data stored in this browser only. Password: <span class="font-mono">${esc(api.demoPassword)}</span></p>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                ${demo.map(d => `
+                  <button type="button" onclick="demoLogin(${js(d.email)})" class="flex items-center gap-3 p-2.5 rounded-xl border border-slate-200 hover:border-indigo-400 hover:bg-indigo-50/50 text-left transition">
+                    <div class="w-9 h-9 rounded-full ${avatarColor(d.email)} text-white text-xs font-bold flex items-center justify-center shrink-0">${getInitials(d.label)}</div>
+                    <div class="min-w-0">
+                      <div class="text-xs font-bold text-slate-900 truncate">${esc(d.label)}</div>
+                      <div class="text-[11px] text-slate-500 truncate">${esc(d.role)}</div>
+                    </div>
+                  </button>`).join('')}
+              </div>
+            </div>` : ''}
+        </div>
+      </div>
+    </div>`;
+}

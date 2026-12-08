@@ -1,0 +1,195 @@
+/**
+ * TaskPulse — Task actions: move, create, edit, delete.
+ * Classic script (no modules) so index.html also works from file://; load order is set in index.html.
+ */
+// =========================================================================
+// TASK ACTIONS
+// =========================================================================
+async function moveTask(taskId, newStatus) {
+  if (isReadOnly()) { showToast('Read-only: instructors cannot move tasks.', 'warning'); return; }
+  const task = store.tasks.find(t => t.id === taskId);
+  if (!task || task.status === newStatus) return;
+  const previous = task.status;
+  task.status = newStatus;            // optimistic update
+  render();
+  try {
+    const updated = await track(api.updateTask(store.wsId, taskId, { status: newStatus }));
+    replaceTask(updated);
+    showToast(`Moved to ${columnLabel(newStatus)}`, 'success');
+  } catch (e) {
+    const t = store.tasks.find(x => x.id === taskId);
+    if (t) t.status = previous;       // roll back
+    handleError(e);
+  }
+  render();
+}
+
+function stepTaskColumn(taskId, direction) {
+  const task = store.tasks.find(t => t.id === taskId);
+  if (!task) return;
+  const next = COLUMNS[COLUMNS.findIndex(c => c.id === task.status) + direction];
+  if (next) moveTask(taskId, next.id);
+}
+
+function openTaskModal(taskId = null, defaultStatus = 'todo') {
+  const ws = store.workspace;
+  if (!ws) return;
+  const readOnly = isReadOnly();
+  const members = seatMembers();
+  const existing = taskId ? store.tasks.find(t => t.id === taskId) : null;
+  if (!existing && readOnly) return;
+  if (!existing && members.length === 0) { showToast('Add team members first.', 'warning'); return; }
+
+  const me = members.find(m => m.userId === store.user.id);
+  const v = existing || {
+    title: '', description: '', status: defaultStatus, priority: 'medium', dueDate: relDate(3),
+    raci: { responsibleId: (me || members[0]).userId, accountableId: (me || members[0]).userId, consultedIds: [], informedIds: [] }
+  };
+  const dis = readOnly ? 'disabled' : '';
+  const personSelect = (name, selectedId, cls) => `
+    <select id="tm-${name}" name="${name}" required ${dis} class="w-full px-3 py-2 text-sm border ${cls} rounded-xl bg-white focus:ring-2 focus:ring-indigo-500 outline-none disabled:bg-slate-50">
+      ${members.map(m => `<option value="${esc(m.userId)}" ${m.userId === selectedId ? 'selected' : ''}>${esc(m.fullName)} (${esc(roleLabel(m))})</option>`).join('')}
+      ${selectedId && !members.some(m => m.userId === selectedId) ? `<option value="" selected>Former member — reassign</option>` : ''}
+    </select>`;
+  const personChecks = (name, selectedIds) => `
+    <div class="flex flex-wrap gap-1.5">
+      ${members.map(m => `
+        <label class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-xs cursor-pointer hover:border-indigo-300">
+          <input type="checkbox" name="${name}" value="${esc(m.userId)}" ${selectedIds.includes(m.userId) ? 'checked' : ''} ${dis} class="rounded text-indigo-600 focus:ring-indigo-500" />
+          <span>${esc(m.fullName)}</span>
+        </label>`).join('')}
+    </div>`;
+
+  openModal(`
+    <div class="p-6 max-h-[90vh] overflow-y-auto custom-scroll">
+      ${modalHeader(readOnly ? 'Task Details (read-only)' : (existing ? 'Edit Task & RACI' : 'Create Task'), esc(ws.name))}
+      <form id="task-modal-form" class="space-y-4" novalidate>
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1" for="tm-title">Title *</label>
+          <input id="tm-title" name="title" required maxlength="200" ${dis} value="${esc(v.title)}" placeholder="e.g., Implement Kanban drag-and-drop" class="${inputCls} disabled:bg-slate-50" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1" for="tm-desc">Description</label>
+          <textarea id="tm-desc" name="description" rows="2" maxlength="2000" ${dis} placeholder="Acceptance criteria, notes…" class="${inputCls} disabled:bg-slate-50">${esc(v.description)}</textarea>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1" for="tm-status">Column</label>
+            <select id="tm-status" name="status" ${dis} class="${selectCls} disabled:bg-slate-50">
+              ${COLUMNS.map(c => `<option value="${c.id}" ${c.id === v.status ? 'selected' : ''}>${c.label}</option>`).join('')}
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1" for="tm-prio">Priority</label>
+            <select id="tm-prio" name="priority" ${dis} class="${selectCls} disabled:bg-slate-50">
+              ${PRIORITIES.map(p => `<option value="${p.id}" ${p.id === v.priority ? 'selected' : ''}>${p.label}</option>`).join('')}
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1" for="tm-due">Due date *</label>
+            <input id="tm-due" type="date" name="dueDate" required ${dis} value="${esc(v.dueDate)}" class="${inputCls} disabled:bg-slate-50" />
+          </div>
+        </div>
+
+        <fieldset class="p-4 rounded-xl bg-indigo-50/60 border border-indigo-100 space-y-3">
+          <legend class="sr-only">RACI assignment</legend>
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-bold uppercase tracking-wider text-indigo-900">RACI Assignment</span>
+            <span class="inline-flex items-center gap-1 text-[11px] text-indigo-700 bg-white px-2 py-0.5 rounded-full border border-indigo-200">${Icons.info} Exactly one R and one A</span>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-semibold text-indigo-900 mb-1" for="tm-raciR">R — Responsible (does the work) *</label>
+              ${personSelect('raciR', v.raci.responsibleId, 'border-indigo-200')}
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-amber-900 mb-1" for="tm-raciA">A — Accountable (approves) *</label>
+              ${personSelect('raciA', v.raci.accountableId, 'border-amber-300')}
+            </div>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+            <div><div class="block text-xs font-semibold text-slate-700 mb-1">C — Consulted</div>${personChecks('raciC', v.raci.consultedIds)}</div>
+            <div><div class="block text-xs font-semibold text-slate-700 mb-1">I — Informed</div>${personChecks('raciI', v.raci.informedIds)}</div>
+          </div>
+        </fieldset>
+
+        ${existing ? `<p class="text-[11px] text-slate-400">Created ${esc(new Date(existing.createdAt).toLocaleString())} · Updated ${esc(new Date(existing.updatedAt).toLocaleString())}${existing.completedAt ? ` · Completed ${esc(new Date(existing.completedAt).toLocaleString())}` : ''}</p>` : ''}
+        ${errorBox()}
+
+        <div class="flex items-center justify-between pt-2 border-t border-slate-200">
+          ${existing && !readOnly ? `<button type="button" id="btn-delete-task" class="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-red-600 hover:bg-red-50 rounded-xl transition">${Icons.trash} Delete</button>` : '<div></div>'}
+          <div class="flex items-center gap-2">
+            <button type="button" onclick="closeModal()" class="px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 rounded-xl">${readOnly ? 'Close' : 'Cancel'}</button>
+            ${!readOnly ? `<button type="submit" class="${primaryBtnCls}">${existing ? 'Save Changes' : 'Create Task'}</button>` : ''}
+          </div>
+        </div>
+      </form>
+    </div>
+  `);
+
+  const delBtn = document.getElementById('btn-delete-task');
+  if (delBtn) {
+    let armed = false;
+    delBtn.addEventListener('click', async () => {
+      if (!armed) {
+        armed = true;
+        delBtn.innerHTML = `${Icons.trash} Click again to delete`;
+        delBtn.classList.add('bg-red-50');
+        return;
+      }
+      await withButton(delBtn, async () => {
+        try {
+          await track(api.deleteTask(store.wsId, existing.id));
+          store.tasks = store.tasks.filter(t => t.id !== existing.id);
+          closeModal();
+          showToast('Task deleted', 'info');
+          render();
+        } catch (err) {
+          handleError(err, { form: document.getElementById('task-modal-form') });
+        }
+      });
+    });
+  }
+
+  const form = document.getElementById('task-modal-form');
+  if (!form || readOnly) return;
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const f = e.target;
+    const field = (name) => formControl(f, name);
+    const input = {
+      title: field('title').value.trim(),
+      description: field('description').value.trim(),
+      status: field('status').value,
+      priority: field('priority').value,
+      dueDate: field('dueDate').value,
+      raci: {
+        responsibleId: field('raciR').value,
+        accountableId: field('raciA').value,
+        consultedIds: Array.from(f.querySelectorAll('input[name="raciC"]:checked')).map(cb => cb.value),
+        informedIds: Array.from(f.querySelectorAll('input[name="raciI"]:checked')).map(cb => cb.value)
+      }
+    };
+    // Instant client-side feedback; the server re-validates everything.
+    if (!validateForm(f, [
+      ['title', input.title.length > 0, 'Give the task a title.'],
+      ['dueDate', input.dueDate.length > 0, 'Pick a due date — every task needs one.'],
+      ['raciR', !!input.raci.responsibleId, 'Choose who does the work (Responsible).'],
+      ['raciA', !!input.raci.accountableId, 'Choose who approves the result (Accountable).']
+    ])) return;
+
+    await withButton(f.querySelector('button[type="submit"]'), async () => {
+      try {
+        const saved = existing
+          ? await track(api.updateTask(store.wsId, existing.id, input))
+          : await track(api.createTask(store.wsId, input));
+        replaceTask(saved);
+        closeModal();
+        showToast(existing ? 'Task updated' : 'Task created', 'success');
+        render();
+      } catch (err) {
+        handleError(err, { form: f });
+      }
+    });
+  });
+}

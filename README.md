@@ -50,7 +50,7 @@ js/config.js          режим API (mock/http), URL бэкенда, feature fl
 js/api/http.js        HttpApi: REST-клиент по контракту
 js/api/mock.js        MockApi: бэкенд-имитация в браузере, проверяет те же правила
 js/api/index.js       выбирает реализацию → window.api
-js/app.js             UI (обращается только к window.api)
+js/ui/                UI по файлам: core, state, actions (auth, workspaces, tasks, peer), views/, shell (обращается только к window.api)
 docs/openapi.yaml     контракт фронтенд ↔ бэкенд (OpenAPI 3.0, источник правды)
 docs/API_CONTRACT.md  правила, роли, ошибки и точки расширения, объяснённые словами
 docs/tsis9-worklog.md журнал работы (данные для TSIS 9)
