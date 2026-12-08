@@ -59,6 +59,12 @@
 | 4.2 | WIP-лимиты на колонки | тема TSIS 9 (Kanban & WIP), в Charter их нет |
 | 4.3 | Тёмная тема, восстановление пароля по email (нужен SMTP), университетский SSO, ICS | Could / Out of Scope по Charter |
 
+## Статус (8 декабря 2026)
+
+Выполнено всё, кроме 1.2 (HTTPS на fvds.ru — ждёт сертификата/DNS). Из 4.3 исключены SSO и ICS; 4.1 сделан без Vite (модули в `js/ui/*`). Детали по задачам и коммитам — `docs/superpowers/plans/2026-12-08-improvements.md`. CI (pytest + e2e в режимах mock и http) зелёный.
+
+Не проверено вживую до первого деплоя: блок `trusted_proxies` в `deploy/Caddyfile`, скрипты `deploy/update.sh`, `backup.sh`, `restore.sh`, healthcheck API в контейнере.
+
 ## Порядок
 
 1. **Фаза 1** целиком — примерно одна рабочая сессия.
