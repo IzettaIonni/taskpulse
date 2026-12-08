@@ -15,7 +15,9 @@ const ok = (n, c, extra = '') => results.push(`${c ? 'PASS' : 'FAIL'}  ${n}${ext
   await p.waitForFunction(() => !store.loadingWs && ui.pending === 0);
 
   const height = await p.evaluate(() => document.documentElement.scrollHeight);
-  ok('board page fits about one screen', height <= 844 * 1.4, `${height}px`);
+  // Was 2626px before the swipe strip. 1.5 screens leaves room for font metrics: tests stub Inter, and the
+  // fallback fonts differ by OS (1180px here, 1214px on the Ubuntu CI runner).
+  ok('board page fits about one screen', height <= 844 * 1.5, `${height}px`);
   ok('no horizontal page scroll', !(await p.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)));
 
   ok('filters are folded behind a Filters button', !(await p.isVisible('#filter-search')) && await p.isVisible('button:has-text("Filters")'));
