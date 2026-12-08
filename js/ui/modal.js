@@ -64,6 +64,7 @@ function closeModal() {
   if (!root || !root.innerHTML) return;
   root.innerHTML = '';
   document.getElementById('app').inert = false;
+  if (/\/task\//.test(location.hash)) writeHash(false); // the task's address goes with its view
   const back = modalReturnFocus;
   modalReturnFocus = null;
   if (back && document.contains(back)) back.focus(); // return focus to what opened the dialog

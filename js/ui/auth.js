@@ -29,7 +29,8 @@ async function handleAuthSubmit(e) {
       store.user = session.user;
       ui.tab = session.user.accountRole === 'instructor' ? 'teams' : 'board';
       showToast(`Welcome, ${session.user.fullName}!`, 'success');
-      await loadWorkspaces(ui.wsId);
+      await loadWorkspaces(pendingRoute ? pendingRoute.wsId : ui.wsId);
+      await applyPendingRoute();
     } catch (err) {
       handleError(err, { form: f });
       if (err && err.code === 'INVALID_CREDENTIALS') {
@@ -48,7 +49,8 @@ async function demoLogin(email) {
     const session = await track(api.login({ email, password: api.demoPassword }));
     store.user = session.user;
     ui.tab = session.user.accountRole === 'instructor' ? 'teams' : 'board';
-    await loadWorkspaces(ui.wsId);
+    await loadWorkspaces(pendingRoute ? pendingRoute.wsId : ui.wsId);
+    await applyPendingRoute();
     showToast(`Signed in as ${session.user.fullName}`, 'info');
   } catch (e) {
     handleError(e);
@@ -61,6 +63,7 @@ async function signOut() {
   try { await track(api.logout()); } catch (e) { /* token is cleared anyway */ }
   clearSession();
   filters = emptyFilters();
+  clearHash();
   showToast('Signed out', 'info');
   render();
 }

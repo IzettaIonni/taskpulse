@@ -246,7 +246,9 @@ async function boot() {
   }
   try {
     store.user = await track(api.getMe());
-    await loadWorkspaces(ui.wsId);
+    await loadWorkspaces(pendingRoute ? pendingRoute.wsId : ui.wsId);
+    store.booting = false;
+    await applyPendingRoute();
   } catch (e) {
     handleError(e);
   } finally {
@@ -272,6 +274,7 @@ async function loadWorkspaces(preferId) {
 }
 
 async function loadWorkspace(wsId) {
+  const switching = !!store.wsId && wsId !== store.wsId;
   if (wsId !== store.wsId) ui.reviewSprint = null; // a new team starts on its current sprint
   store.wsId = wsId;
   store.loadingWs = true;
@@ -295,6 +298,7 @@ async function loadWorkspace(wsId) {
     if (ui.tab === 'analytics' && !CFG.features.ics) ui.tab = 'board';
     if (ui.tab === 'teams' && store.user.accountRole !== 'instructor') ui.tab = 'board';
     saveUiPrefs();
+    if (!/\/task\//.test(location.hash) || switching) writeHash(switching);
   } catch (e) {
     store.wsError = e;
     handleError(e);
@@ -326,9 +330,93 @@ async function selectReviewSprint(sprint) {
 function selectTab(tab) {
   ui.tab = tab;
   saveUiPrefs();
+  writeHash(true);
   render();
   if (tab === 'teams' && !store.teams) loadTeamsOverview();
 }
+
+// =========================================================================
+// ROUTING — shareable links and the Back button
+// #/ws/<id>/<tab> and #/ws/<id>/task/<taskId>. Tabs push history entries; opening a task replaces the
+// current entry, so Back leaves the task and the tab it was opened from.
+// =========================================================================
+const ROUTE_RE = /^#\/ws\/([^/]+)(?:\/(board|peer|instructor|teams|analytics)|\/task\/([^/]+))?\/?$/;
+let pendingRoute = parseHash(location.hash); // a link opened before signing in
+let lastRouteHash = location.hash;            // Back fires both popstate and hashchange: handle each address once
+
+function parseHash(hash) {
+  const m = ROUTE_RE.exec(hash || '');
+  if (!m) return null;
+  return { wsId: decodeURIComponent(m[1]), tab: m[2] || (m[3] ? 'board' : null), taskId: m[3] ? decodeURIComponent(m[3]) : null };
+}
+function tabHash() { return store.wsId ? `#/ws/${encodeURIComponent(store.wsId)}/${ui.tab}` : ''; }
+function setHash(hash, push) {
+  if (!hash || location.hash === hash) return;
+  lastRouteHash = hash;
+  try { history[push ? 'pushState' : 'replaceState'](null, '', hash); } catch (e) { /* file:// in some browsers */ }
+}
+function writeHash(push) { setHash(tabHash(), push); }
+function writeTaskHash(taskId) { if (store.wsId) setHash(`#/ws/${encodeURIComponent(store.wsId)}/task/${encodeURIComponent(taskId)}`, false); }
+function clearHash() { try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { /* ignore */ } }
+
+function allowedTab(tab) {
+  if (tab === 'teams' && !(store.user && store.user.accountRole === 'instructor')) return 'board';
+  if (tab === 'analytics' && !CFG.features.ics) return 'board';
+  return tab;
+}
+
+/** Shows what a link points to. Unknown workspaces and tasks fall back to the board with a message. */
+async function applyRoute(route) {
+  if (!route || !store.user) return;
+  if (!store.workspaces.some(w => w.id === route.wsId)) {
+    showToast('That link points to a workspace you are not a member of. Showing your board instead.', 'warning');
+    ui.tab = 'board';
+    saveUiPrefs();
+    writeHash(false);
+    render();
+    return;
+  }
+  if (route.tab) ui.tab = allowedTab(route.tab);
+  if (route.wsId !== store.wsId) {
+    filters = emptyFilters();
+    ui.peerDrafts = {};
+    await loadWorkspace(route.wsId);
+  } else {
+    saveUiPrefs();
+    render();
+    if (ui.tab === 'teams' && !store.teams) loadTeamsOverview();
+  }
+  const viewing = document.getElementById('task-view');
+  if (route.taskId) {
+    if (store.tasks.some(t => t.id === route.taskId)) openTaskView(route.taskId);
+    else {
+      if (viewing) closeModal();
+      showToast('Task not found — it may have been deleted.', 'warning');
+      writeHash(false);
+    }
+  } else {
+    if (viewing) closeModal();
+    writeHash(false);
+  }
+}
+
+/** After sign-in: open the link the person arrived with, if any. */
+async function applyPendingRoute() {
+  const route = pendingRoute;
+  pendingRoute = null;
+  if (route) await applyRoute(route);
+  else writeHash(false);
+}
+
+function onLocationChange() {
+  if (location.hash === lastRouteHash) return;
+  lastRouteHash = location.hash;
+  const route = parseHash(location.hash);
+  if (!store.user) { pendingRoute = route; return; }
+  if (route) applyRoute(route);
+}
+window.addEventListener('hashchange', onLocationChange);
+window.addEventListener('popstate', onLocationChange);
 
 let teamsLoadSeq = 0;
 

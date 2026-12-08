@@ -113,6 +113,7 @@ function openTaskView(taskId) {
       </div>
     </div>`);
   bindDeleteButton(task);
+  writeTaskHash(task.id);
 }
 
 function openTaskModal(taskId = null, defaultStatus = 'todo') {

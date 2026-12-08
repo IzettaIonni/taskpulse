@@ -120,7 +120,7 @@ const ok = (n, c, extra = '') => results.push(`${c ? 'PASS' : 'FAIL'}  ${n}${ext
   };
   for (const k of Object.keys(exp)) ok('rule ' + k, rules[k] === exp[k], `got ${rules[k]}`);
 
-  await p.reload(); await p.waitForSelector('#auth-form');
+  await p.goto(h.URL); await p.waitForSelector('#auth-form'); // a clean address: a kept #/ws/... link would win over the landing tab
   await h.demoLogin(p, 'Demo Instructor'); await p.waitForSelector('h1:has-text("All teams")'); ok('instructor lands on All Teams', true); await p.click('nav >> text=Instructor View'); await p.waitForSelector('text=Progress by member');
   ok('instructor lands on Instructor View, read-only banner', await p.isVisible('text=You are an observer'));
   ok('instructor sees anonymous comments', (await p.locator('text=Tech 4/5').count()) >= 1);
