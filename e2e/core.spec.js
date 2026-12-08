@@ -59,8 +59,8 @@ const ok = (n, c, extra = '') => results.push(`${c ? 'PASS' : 'FAIL'}  ${n}${ext
 
   await p.locator('.task-card', { hasText: 'E2E task' }).locator('h4').click();
   ok('completedAt set by backend', (await p.textContent('#modal-root')).includes('Completed'));
-  await p.click('#btn-delete-task'); await p.click('#btn-delete-task'); await p.waitForTimeout(400);
-  ok('delete task (2-click confirm)', (await p.$$('.task-card')).length === 7);
+  await p.click('#btn-delete-task'); await p.waitForTimeout(400);
+  ok('delete task (one click, undo offered)', (await p.$$('.task-card')).length === 7);
 
   await p.click('nav >> text=Peer Review'); await p.waitForSelector('text=Submit review');
   await shot('03-peer');

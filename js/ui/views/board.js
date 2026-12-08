@@ -37,9 +37,9 @@ function renderTaskCard(task, colIdx, readOnly) {
           ${isOverdue ? '<span class="px-2 py-0.5 rounded-md text-[10px] font-extrabold uppercase bg-red-600 text-white">Overdue</span>' : ''}
           ${isSoon ? '<span class="px-2 py-0.5 rounded-md text-[10px] font-bold uppercase bg-amber-100 text-amber-800">&lt;24h</span>' : ''}
         </div>
-        <button type="button" onclick="openTaskModal(${js(task.id)})" aria-label="${readOnly ? 'View task' : 'Edit task'}" class="p-1 rounded-lg text-slate-500 hover:text-indigo-600 hover:bg-slate-100">${Icons.edit}</button>
+        <button type="button" onclick="${readOnly ? 'openTaskView' : 'openTaskModal'}(${js(task.id)})" aria-label="${readOnly ? 'View task' : 'Edit task'}" class="p-1 rounded-lg text-slate-500 hover:text-indigo-600 hover:bg-slate-100">${Icons.edit}</button>
       </div>
-      <h4 onclick="openTaskModal(${js(task.id)})" class="text-sm font-bold text-slate-900 leading-snug cursor-pointer hover:text-indigo-700">${esc(task.title)}</h4>
+      <h4 class="text-sm font-bold text-slate-900 leading-snug"><button type="button" onclick="openTaskView(${js(task.id)})" class="block w-full text-left hover:text-indigo-700 focus-visible:underline">${esc(task.title)}</button></h4>
       ${task.description ? `<p class="text-xs text-slate-500 mt-1 line-clamp-1 md:line-clamp-2">${esc(task.description)}</p>` : ''}
       <div class="flex flex-wrap items-center gap-1.5 mt-3">
         <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200" title="Responsible"><b>R:</b> ${esc(memberName(task.raci.responsibleId))}</span>

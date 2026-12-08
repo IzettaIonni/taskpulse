@@ -1,11 +1,11 @@
 /**
- * TaskPulse — Task actions: move, create, edit, delete.
+ * TaskPulse — Task actions: view, move, create, edit, delete (with Undo).
  * Classic script (no modules) so index.html also works from file://; load order is set in index.html.
  */
 // =========================================================================
 // TASK ACTIONS
 // =========================================================================
-async function moveTask(taskId, newStatus) {
+async function moveTask(taskId, newStatus, { undoable = true } = {}) {
   if (isReadOnly()) { showToast('Read-only: instructors cannot move tasks.', 'warning'); return; }
   const task = store.tasks.find(t => t.id === taskId);
   if (!task || task.status === newStatus) return;
@@ -15,7 +15,9 @@ async function moveTask(taskId, newStatus) {
   try {
     const updated = await track(api.updateTask(store.wsId, taskId, { status: newStatus }));
     replaceTask(updated);
-    showToast(`Moved to ${columnLabel(newStatus)}`, 'success');
+    showToast(`Moved to ${columnLabel(newStatus)}`, 'success', undoable
+      ? { actionLabel: 'Undo', onAction: () => moveTask(taskId, previous, { undoable: false }) }
+      : {});
   } catch (e) {
     const t = store.tasks.find(x => x.id === taskId);
     if (t) t.status = previous;       // roll back
@@ -29,6 +31,88 @@ function stepTaskColumn(taskId, direction) {
   if (!task) return;
   const next = COLUMNS[COLUMNS.findIndex(c => c.id === task.status) + direction];
   if (next) moveTask(taskId, next.id);
+}
+
+/** What we send to re-create a deleted task: the same content, a new id. */
+function taskContent(t) {
+  return {
+    title: t.title, description: t.description, status: t.status, priority: t.priority, dueDate: t.dueDate,
+    raci: { responsibleId: t.raci.responsibleId, accountableId: t.raci.accountableId,
+            consultedIds: [...t.raci.consultedIds], informedIds: [...t.raci.informedIds] }
+  };
+}
+
+async function deleteTaskWithUndo(task, btn) {
+  const content = taskContent(task);
+  await withButton(btn, async () => {
+    try {
+      await track(api.deleteTask(store.wsId, task.id));
+      store.tasks = store.tasks.filter(t => t.id !== task.id);
+      closeModal();
+      render();
+      showToast('Task deleted', 'info', { actionLabel: 'Undo', onAction: () => restoreTask(content) });
+    } catch (err) {
+      handleError(err, { form: document.getElementById('task-modal-form') });
+    }
+  });
+}
+
+async function restoreTask(content) {
+  try {
+    const saved = await track(api.createTask(store.wsId, content));
+    replaceTask(saved);
+    showToast('Task restored', 'success');
+  } catch (err) {
+    handleError(err);
+  }
+  render();
+}
+
+function bindDeleteButton(task) {
+  const btn = document.getElementById('btn-delete-task');
+  if (btn && task) btn.addEventListener('click', () => deleteTaskWithUndo(task, btn));
+}
+
+/** Read-only view: what people need most of the time is to read a task, not to edit it. */
+function openTaskView(taskId) {
+  const task = store.tasks.find(t => t.id === taskId);
+  if (!task || !store.workspace) return;
+  const readOnly = isReadOnly();
+  const ds = getDueStatus(task.dueDate, task.status);
+  const prio = priorityOf(task.priority);
+  const names = (ids) => ids.length ? ids.map(id => esc(memberName(id))).join(', ') : '<span class="text-slate-500">—</span>';
+  const row = (label, value) => `
+    <div class="grid grid-cols-[7.5rem_1fr] gap-3 py-2 border-b border-slate-100 last:border-0">
+      <dt class="text-xs font-semibold text-slate-500">${label}</dt><dd class="text-sm text-slate-900">${value}</dd>
+    </div>`;
+  const when = (iso) => esc(new Date(iso).toLocaleString());
+  openModal(`
+    <div id="task-view" class="p-6 max-h-[90vh] overflow-y-auto custom-scroll">
+      ${modalHeader(task.title, esc(store.workspace.name))}
+      <div class="flex flex-wrap items-center gap-2 mb-4">
+        <span class="px-2 py-0.5 rounded-md text-xs font-semibold bg-slate-100 text-slate-700">${esc(columnLabel(task.status))}</span>
+        <span class="px-2 py-0.5 rounded-md text-xs font-bold uppercase ${prio.cls}">${esc(prio.label)}</span>
+        <span class="text-xs font-medium ${ds.type === 'overdue' ? 'text-red-600 font-bold' : (ds.type === 'soon' ? 'text-amber-700' : 'text-slate-600')}">${esc(ds.type === 'normal' ? `Due ${task.dueDate}` : ds.label)}</span>
+      </div>
+      ${task.description
+        ? `<p class="text-sm text-slate-700 whitespace-pre-line mb-4">${esc(task.description)}</p>`
+        : '<p class="text-sm text-slate-500 italic mb-4">No description.</p>'}
+      <dl class="rounded-xl border border-slate-200 px-4 mb-3">
+        ${row('Responsible', esc(memberName(task.raci.responsibleId)))}
+        ${row('Accountable', esc(memberName(task.raci.accountableId)))}
+        ${row('Consulted', names(task.raci.consultedIds))}
+        ${row('Informed', names(task.raci.informedIds))}
+      </dl>
+      <p class="text-[11px] text-slate-500 mb-4">Created ${when(task.createdAt)} · Updated ${when(task.updatedAt)}${task.completedAt ? ` · Completed ${when(task.completedAt)}` : ''}</p>
+      <div class="flex items-center justify-between pt-3 border-t border-slate-200">
+        ${readOnly ? '<div></div>' : `<button type="button" id="btn-delete-task" class="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-red-600 hover:bg-red-50 rounded-xl transition">${Icons.trash} Delete</button>`}
+        <div class="flex items-center gap-2">
+          <button type="button" onclick="closeModal()" class="px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 rounded-xl">Close</button>
+          ${readOnly ? '' : `<button type="button" onclick="openTaskModal(${js(task.id)})" class="${primaryBtnCls} inline-flex items-center gap-1.5">${Icons.edit} Edit</button>`}
+        </div>
+      </div>
+    </div>`);
+  bindDeleteButton(task);
 }
 
 function openTaskModal(taskId = null, defaultStatus = 'todo') {
@@ -127,29 +211,7 @@ function openTaskModal(taskId = null, defaultStatus = 'todo') {
     </div>
   `);
 
-  const delBtn = document.getElementById('btn-delete-task');
-  if (delBtn) {
-    let armed = false;
-    delBtn.addEventListener('click', async () => {
-      if (!armed) {
-        armed = true;
-        delBtn.innerHTML = `${Icons.trash} Click again to delete`;
-        delBtn.classList.add('bg-red-50');
-        return;
-      }
-      await withButton(delBtn, async () => {
-        try {
-          await track(api.deleteTask(store.wsId, existing.id));
-          store.tasks = store.tasks.filter(t => t.id !== existing.id);
-          closeModal();
-          showToast('Task deleted', 'info');
-          render();
-        } catch (err) {
-          handleError(err, { form: document.getElementById('task-modal-form') });
-        }
-      });
-    });
-  }
+  bindDeleteButton(existing);
 
   const form = document.getElementById('task-modal-form');
   if (!form || readOnly) return;

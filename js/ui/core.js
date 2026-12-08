@@ -131,7 +131,8 @@ const Icons = {
 // =========================================================================
 // TOASTS, BUSY BAR, ERRORS
 // =========================================================================
-function showToast(message, type = 'info') {
+/** opts.actionLabel + opts.onAction add a button (e.g. Undo) and keep the toast up longer. */
+function showToast(message, type = 'info', opts = {}) {
   const container = document.getElementById('toast-container');
   if (!container) return;
   const colors = {
@@ -147,6 +148,14 @@ function showToast(message, type = 'info') {
   el.innerHTML = isProblem
     ? `<span class="mt-0.5 shrink-0">${Icons.alert}</span><span class="flex-1"><span class="block font-bold">${type === 'error' ? 'Action failed' : 'Heads up'}</span>${esc(message)}</span>`
     : `<span class="flex-1">${esc(message)}</span>`;
+  if (opts.actionLabel && typeof opts.onAction === 'function') {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'shrink-0 -my-1 px-2.5 py-1 rounded-lg text-xs font-bold underline underline-offset-2 hover:bg-white/15';
+    btn.textContent = opts.actionLabel;
+    btn.addEventListener('click', (e) => { e.stopPropagation(); el.remove(); opts.onAction(); });
+    el.appendChild(btn);
+  }
   el.title = 'Click to dismiss';
   el.addEventListener('click', () => el.remove()); // on phones the toast sits over the header: let people clear it
   container.appendChild(el);
@@ -154,7 +163,7 @@ function showToast(message, type = 'info') {
     el.style.opacity = '0';
     el.style.transition = 'all 0.2s ease';
     setTimeout(() => el.remove(), 220);
-  }, type === 'error' ? 5000 : 3200);
+  }, opts.actionLabel ? 6500 : (type === 'error' ? 5000 : 3200));
 }
 
 function updateBusyBar() {
