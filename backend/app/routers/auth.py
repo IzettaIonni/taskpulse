@@ -1,5 +1,6 @@
 """/auth/* and /me."""
 import logging
+import os
 import secrets
 from datetime import datetime, timedelta, timezone
 
@@ -69,6 +70,7 @@ def _deliver_reset_link(settings: Settings, email: str, link: str) -> None:
             f"Open this link within {ttl} minutes to choose a new password:\n{link}\n\n"
             "If it wasn't you, ignore this email: your password stays the same.\n\n— TaskPulse")
     if settings.reset_token_sink == "file" and settings.app_env != "production":
+        os.makedirs(os.path.dirname(settings.reset_token_file) or ".", exist_ok=True)
         with open(settings.reset_token_file, "a", encoding="utf-8") as f:
             f.write(f"{email} {link}\n")
     if not settings.smtp_host:

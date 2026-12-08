@@ -114,7 +114,7 @@ def test_link_points_to_the_app(client, outbox):
 
 def test_file_sink_is_test_only(tmp_path, outbox):
     from app.config import Settings
-    sink = tmp_path / "links.txt"
+    sink = tmp_path / "missing-dir" / "links.txt"  # the directory is created on first use
     auth_router._deliver_reset_link(Settings(app_env="production", reset_token_sink="file", reset_token_file=str(sink)),
                                     "me@x.kz", "https://x/#/reset/abc")
     assert not sink.exists()

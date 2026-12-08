@@ -19,6 +19,7 @@ const E2E_DB = process.env.E2E_DATABASE_URL || 'postgresql+psycopg://postgres@lo
 
 const CSS_FILE = path.join(__dirname, '.cache', 'tailwind.css');
 const RESET_FILE = path.join(__dirname, '.cache', 'reset-links.txt'); // test-only sink for reset links (http mode)
+fs.mkdirSync(path.dirname(RESET_FILE), { recursive: true });
 const CSS = fs.existsSync(CSS_FILE) ? fs.readFileSync(CSS_FILE, 'utf8') : '';
 
 // Styles are built into css/tailwind.css (no CDN). Only Google Fonts is stubbed so the suites run offline.
