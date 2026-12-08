@@ -86,7 +86,7 @@ const ok = (n, c, extra = '') => results.push(`${c ? 'PASS' : 'FAIL'}  ${n}${ext
 
   // ---------- Instructor ----------
   await login('Demo Instructor');
-  await p.waitForSelector('text=All teams');
+  await p.waitForSelector('h1:has-text("All teams")', { timeout: 15000 }).catch(() => {}); // the tab label matches 'text=All teams' before the overview loads
   ok('instructor lands on All Teams', await p.isVisible('h1:has-text("All teams")'));
   await p.click('header >> text=Join'); await p.fill('#jw-code', code); await p.click('#join-ws-form button[type=submit]');
   await p.click('nav >> text=All Teams'); await p.waitForSelector('tbody tr:has-text("Healthy Team")', { timeout: 8000 });
