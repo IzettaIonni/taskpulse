@@ -118,3 +118,30 @@ def test_405_has_its_own_code(client):
 def test_invalid_json_details_key_is_underscore(client):
     res = client.post("/api/v1/auth/login", content=b"{bad", headers={"Content-Type": "application/json"})
     assert res.status_code == 422 and list(res.json()["error"]["details"]) == ["_"]
+
+
+def test_rate_limit_ip_cannot_be_spoofed_behind_the_proxies(app):
+    """The Dockerfile's --forwarded-allow-ips must make uvicorn pick the address the edge proxy saw, not a value
+    the client put first in X-Forwarded-For (which would let a guesser rotate fake IPs around the limiter)."""
+    import re
+    from pathlib import Path
+
+    from fastapi.testclient import TestClient
+    from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
+
+    cmd = (Path(__file__).resolve().parents[1] / "Dockerfile").read_text()
+    allowed = re.search(r"--forwarded-allow-ips='([^']+)'", cmd).group(1)
+    assert allowed != "*"
+    seen = []
+
+    @app.get("/api/v1/_test/ip")
+    def ip(request: __import__("fastapi").Request):
+        seen.append(request.client.host)
+        return {}
+
+    wrapped = ProxyHeadersMiddleware(app, trusted_hosts=allowed)
+    # client → edge Caddy (172.18.0.2) → inner Caddy (172.19.0.3, the peer uvicorn sees) → api
+    with TestClient(wrapped, client=("172.19.0.3", 5000)) as c:
+        c.get("/api/v1/_test/ip", headers={"X-Forwarded-For": "6.6.6.6, 203.0.113.7, 172.18.0.2"})
+        c.get("/api/v1/_test/ip", headers={"X-Forwarded-For": "203.0.113.7, 172.18.0.2"})
+    assert seen == ["203.0.113.7", "203.0.113.7"]
