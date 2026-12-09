@@ -40,8 +40,8 @@ function reset() {
 }
 
 const DEMO_EMAILS = {
-  'Demo PM': 'pm@demo.test', 'Demo Developer': 'dev@demo.test', 'Demo Designer': 'ux@demo.test',
-  'Demo QA': 'qa@demo.test', 'Demo Instructor': 'instructor@demo.test'
+  'Aruzhan Bekova': 'pm@demo.test', 'Daniyar Seitkali': 'dev@demo.test', 'Madina Akhmetova': 'ux@demo.test',
+  'Timur Zhakupov': 'qa@demo.test', 'Elena Kim': 'instructor@demo.test'
 };
 
 /** Signs in as a demo account: one-click buttons exist only with the mock; with the real API use the form. */

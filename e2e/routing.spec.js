@@ -14,7 +14,7 @@ const current = (p) => p.evaluate(() => (document.querySelector('nav[aria-label=
   await h.routeAssets(ctx);
   const p = await ctx.newPage();
   await p.goto(h.URL); await p.waitForSelector('#auth-form');
-  await h.demoLogin(p, 'Demo PM'); await p.waitForSelector('.task-card'); await settled(p);
+  await h.demoLogin(p, 'Aruzhan Bekova'); await p.waitForSelector('.task-card'); await settled(p);
   ok('the board has its own address', (await hash(p)) === '#/ws/ws_demo/board', await hash(p));
 
   await p.click('nav >> text=Peer Review'); await settled(p);
@@ -41,7 +41,7 @@ const current = (p) => p.evaluate(() => (document.querySelector('nav[aria-label=
   await h.routeAssets(ctx2);
   const p3 = await ctx2.newPage();
   await p3.goto(h.URL.replace(/#.*$/, '') + '#/ws/ws_demo/peer'); await p3.waitForSelector('#auth-form');
-  await h.demoLogin(p3, 'Demo PM'); await settled(p3); await p3.waitForTimeout(200);
+  await h.demoLogin(p3, 'Aruzhan Bekova'); await settled(p3); await p3.waitForTimeout(200);
   ok('a link survives the sign-in', /Peer Review/.test(await current(p3)) && (await hash(p3)) === '#/ws/ws_demo/peer', await hash(p3));
 
   // Unknown ids fall back to the board with a message.

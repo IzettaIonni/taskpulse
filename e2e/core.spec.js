@@ -21,13 +21,13 @@ const ok = (n, c, extra = '') => results.push(`${c ? 'PASS' : 'FAIL'}  ${n}${ext
   ok('no CDN stylesheet in index.html', !fs.readFileSync(require('path').join(h.ROOT, 'index.html'), 'utf8').includes('cdn.tailwindcss.com'));
   ok('page is styled without any CDN', (await p.$eval('#auth-form button[type=submit]', el => getComputedStyle(el).borderTopLeftRadius)) !== '0px');
   ok('favicon is declared', await p.$('link[rel="icon"]') !== null);
-  ok('auth screen renders', h.TARGET === 'mock' ? await p.isVisible('text=Demo accounts') : await p.isVisible('#auth-form'));
+  ok('auth screen renders', h.TARGET === 'mock' ? await p.isVisible('text=Try the demo') : await p.isVisible('#auth-form'));
 
   await p.fill('#au-email', 'pm@demo.test'); await p.fill('#au-pass', 'wrong'); await p.click('#auth-form button[type=submit]');
   await p.waitForSelector('#auth-form [data-form-error]:not(.hidden)');
   ok('wrong password shows error', (await p.textContent('#auth-form [data-form-error]')).includes('Incorrect'));
 
-  await h.demoLogin(p, 'Demo PM'); await p.waitForSelector('.task-card');
+  await h.demoLogin(p, 'Aruzhan Bekova'); await p.waitForSelector('.task-card');
   {
     const footer = await p.textContent('footer');
     ok('backend mode matches TARGET', h.TARGET === 'http' ? footer.includes('API: ' + h.API_BASE) : footer.includes('Mock backend'), footer.trim().slice(-60));
@@ -75,7 +75,7 @@ const ok = (n, c, extra = '') => results.push(`${c ? 'PASS' : 'FAIL'}  ${n}${ext
   const code = ((await p.textContent('#modal-root')).match(/TP-[A-Z0-9]{4}/) || [''])[0];
   ok('roster shows invite code', code === 'TP-DEMO', code); await p.keyboard.press('Escape');
 
-  await p.click('header button:has-text("Demo PM")'); await p.click('text=Sign out'); await p.waitForSelector('#auth-form');
+  await p.click('header button:has-text("Aruzhan Bekova")'); await p.click('text=Sign out'); await p.waitForSelector('#auth-form');
   await p.click('text=Register'); await p.fill('#au-name', 'Test Student'); await p.fill('#au-email', 'test@uni.kz'); await p.fill('#au-pass', 'secret123');
   await p.click('#auth-form button[type=submit]'); await p.waitForSelector('text=Start your group workspace');
   ok('new user sees empty state', true); await shot('05-empty');
@@ -116,12 +116,12 @@ const ok = (n, c, extra = '') => results.push(`${c ? 'PASS' : 'FAIL'}  ${n}${ext
   const exp = {
     selfReview: 'SELF_REVIEW', observerAsR: 'VALIDATION_ERROR', badDate: 'VALIDATION_ERROR', dupReview1: 'ok',
     dupReview2: 'ALREADY_REVIEWED', foreignWs: 'NOT_FOUND', studentSummaryComments: 0, instructorWrite: 'READ_ONLY_OBSERVER',
-    instructorCreateWs: 'FORBIDDEN', instructorComments: 2, noReviewerIds: true, myReviewsNoReviewerId: true, noToken: 'UNAUTHORIZED'
+    instructorCreateWs: 'FORBIDDEN', instructorComments: 6, noReviewerIds: true, myReviewsNoReviewerId: true, noToken: 'UNAUTHORIZED'
   };
   for (const k of Object.keys(exp)) ok('rule ' + k, rules[k] === exp[k], `got ${rules[k]}`);
 
   await p.goto(h.URL); await p.waitForSelector('#auth-form'); // a clean address: a kept #/ws/... link would win over the landing tab
-  await h.demoLogin(p, 'Demo Instructor'); await p.waitForSelector('h1:has-text("All teams")'); ok('instructor lands on All Teams', true); await p.click('nav >> text=Instructor View'); await p.waitForSelector('text=Progress by member');
+  await h.demoLogin(p, 'Elena Kim'); await p.waitForSelector('h1:has-text("All teams")'); ok('instructor lands on All Teams', true); await p.click('nav >> text=Instructor View'); await p.waitForSelector('text=Progress by member');
   ok('instructor lands on Instructor View, read-only banner', await p.isVisible('text=You are an observer'));
   ok('instructor sees anonymous comments', (await p.locator('text=Tech 4/5').count()) >= 1);
   await shot('06-instructor');
@@ -141,7 +141,7 @@ const ok = (n, c, extra = '') => results.push(`${c ? 'PASS' : 'FAIL'}  ${n}${ext
   await p2.fill('#au-email', 'a@b.kz'); await p2.fill('#au-pass', 'whatever1'); await p2.click('#auth-form button[type=submit]');
   await p2.waitForSelector('#auth-form [data-form-error]:not(.hidden)');
   ok('http mode: network error shown', (await p2.textContent('#auth-form [data-form-error]')).includes('Cannot reach'));
-  ok('http mode: no demo accounts', !(await p2.isVisible('text=Demo accounts')));
+  ok('http mode: no demo accounts', !(await p2.isVisible('text=Try the demo')));
 
   ok('no JS errors', errs.length === 0, errs.join(' | '));
   console.log(results.join('\n'));

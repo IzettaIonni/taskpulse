@@ -55,7 +55,9 @@ function renderPasswordPanel(mode) {
 function renderAuthScreen() {
   const mode = ui.resetToken ? 'reset' : ui.authMode;
   const isLogin = mode === 'login';
-  const demo = api.mode === 'mock' ? api.demoAccounts : [];
+  // A demo server lists its shared accounts (GET /demo); asked once, the screen re-renders when they arrive.
+  if (api.loadDemo && !api.demoRequested) { api.demoRequested = true; api.loadDemo().then(list => { if (list.length) render(); }); }
+  const demo = api.demoAccounts || [];
   return `
     <div class="min-h-screen bg-gradient-to-br from-navy-900 via-indigo-950 to-slate-900 flex items-center justify-center p-4">
       <div class="w-full max-w-4xl grid grid-cols-1 lg:grid-cols-12 bg-white rounded-3xl shadow-2xl overflow-hidden">
@@ -107,15 +109,17 @@ function renderAuthScreen() {
             <button type="submit" class="w-full py-2.5 px-4 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-sm rounded-xl shadow-sm">${isLogin ? 'Sign In' : 'Create Account'}</button>
           </form>
           ${demo.length ? `
-            <div class="mt-6 pt-6 border-t border-slate-200">
-              <div class="text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">Demo accounts (mock backend)</div>
-              <p class="text-[11px] text-slate-500 mb-3">Sample data stored in this browser only. Password: <span class="font-mono">${esc(api.demoPassword)}</span></p>
+            <div id="demo-accounts" class="mt-6 pt-6 border-t border-slate-200">
+              <div class="text-sm font-bold text-slate-900 mb-1">Try the demo — no registration</div>
+              <p class="text-[11px] text-slate-500 mb-3">${api.mode === 'mock'
+                ? 'Sample data stored in this browser only.'
+                : 'Two sample teams shared by every visitor: feel free to change things, the data is restored every night.'} Password: <span class="font-mono">${esc(api.demoPassword)}</span></p>
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 ${demo.map(d => `
                   <button type="button" onclick="demoLogin(${js(d.email)})" class="flex items-center gap-3 p-2.5 rounded-xl border border-slate-200 hover:border-indigo-400 hover:bg-indigo-50/50 text-left transition">
-                    <div class="w-9 h-9 rounded-full ${avatarColor(d.email)} text-white text-xs font-bold flex items-center justify-center shrink-0">${getInitials(d.label)}</div>
+                    <div class="w-9 h-9 rounded-full ${avatarColor(d.email)} text-white text-xs font-bold flex items-center justify-center shrink-0">${getInitials(d.fullName)}</div>
                     <div class="min-w-0">
-                      <div class="text-xs font-bold text-slate-900 truncate">${esc(d.label)}</div>
+                      <div class="text-xs font-bold text-slate-900 truncate">${esc(d.fullName)}</div>
                       <div class="text-[11px] text-slate-500 truncate">${esc(d.role)}</div>
                     </div>
                   </button>`).join('')}

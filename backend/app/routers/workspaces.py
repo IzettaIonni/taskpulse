@@ -3,12 +3,13 @@ from fastapi import APIRouter, Depends
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session as DbSession
 
-from app import errors, models
+from app import demo, errors, models
 from app.access import MAX_MEMBERS, get_access, seats_taken
 from app.db import Db
 from app.ids import new_id, new_invite_code
 from app.schemas import (PROJECT_ROLES, WIP_COLUMNS, CreateWorkspaceIn, JoinWorkspaceIn, MemberOut, MyMembership,
                          UpdateMyMembershipIn, UpdateWorkspaceIn, WipLimits, WorkspaceOut)
+from app.routers.demo import forbid_for_demo
 from app.security import current_user
 
 router = APIRouter(tags=["Workspaces"])
@@ -76,6 +77,8 @@ def join_workspace(body: JoinWorkspaceIn, db: Db, me: models.User = Depends(curr
         raise errors.ApiError(404, "INVITE_NOT_FOUND", f'No workspace found with invite code "{code}".')
     if db.get(models.Membership, (ws.id, me.id)):
         return workspace_out(db, ws, me)
+    if ws.id not in demo.WORKSPACE_IDS and ws.owner_id not in demo.USER_IDS:
+        forbid_for_demo(me, "join real teams")  # the nightly refresh removes demo accounts with everything they touch
     if me.account_role == "instructor":
         db.add(models.Membership(workspace_id=ws.id, user_id=me.id, member_role="observer", project_role=None))
     else:

@@ -14,7 +14,7 @@ const inColumn = (p, title, col) => p.locator(`section[aria-label="${col}"] .tas
   await h.routeAssets(ctx);
   const a = await ctx.newPage();
   await a.goto(url); await a.waitForSelector('#auth-form');
-  await h.demoLogin(a, 'Demo PM'); await a.waitForSelector('.task-card');
+  await h.demoLogin(a, 'Aruzhan Bekova'); await a.waitForSelector('.task-card');
   const other = await ctx.newPage();                       // same browser = same session (a teammate stand-in)
   await other.goto(url); await other.waitForSelector('.task-card');
   const move = (title, status) => other.evaluate(async ([t, s]) => {

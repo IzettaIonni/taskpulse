@@ -10,7 +10,7 @@ from fastapi.openapi.docs import get_swagger_ui_html
 
 from app.config import Settings, get_settings
 from app.errors import install_error_handlers
-from app.routers import auth, peer_reviews, tasks, workspaces
+from app.routers import auth, demo, peer_reviews, tasks, workspaces
 
 API_PREFIX = "/api/v1"
 BACKEND_DIR = Path(__file__).resolve().parent.parent
@@ -50,6 +50,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(workspaces.router, prefix=API_PREFIX)
     app.include_router(tasks.router, prefix=API_PREFIX)
     app.include_router(peer_reviews.router, prefix=API_PREFIX)
+    app.include_router(demo.router, prefix=API_PREFIX)
 
     contract = load_contract(settings.contract_path)
 

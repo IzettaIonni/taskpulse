@@ -46,9 +46,9 @@ async function ask(p, email) {
   ok('the token leaves the address bar', !(await p.evaluate(() => location.hash)).includes('reset'));
 
   await p.fill('#au-email', 'pm@demo.test'); await p.fill('#au-pass', 'brand-new-pass');
-  await p.click('#auth-form button[type=submit]'); await p.waitForSelector('header button:has-text("Demo PM")');
+  await p.click('#auth-form button[type=submit]'); await p.waitForSelector('header button:has-text("Aruzhan Bekova")');
   ok('the new password works', true);
-  await p.click('header button:has-text("Demo PM")'); await p.click('text=Sign out'); await p.waitForSelector('#auth-form');
+  await p.click('header button:has-text("Aruzhan Bekova")'); await p.click('text=Sign out'); await p.waitForSelector('#auth-form');
   await p.fill('#au-email', 'pm@demo.test'); await p.fill('#au-pass', 'demo1234');
   await p.click('#auth-form button[type=submit]'); await p.waitForTimeout(500);
   ok('the old password no longer works', await p.isVisible('#auth-form'));

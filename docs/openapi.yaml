@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: TaskPulse API
-  version: 1.2.0
+  version: 1.3.0
   description: |
     REST contract between the TaskPulse web frontend and its backend.
     Scope = Project Charter MVP: 5 Must features (Auth & Profiles, Group Workspace,
@@ -12,7 +12,7 @@ info:
       * JSON everywhere, UTF-8. Field names in camelCase.
       * Dates: `YYYY-MM-DD` (calendar date, no time zone). Timestamps: ISO 8601 UTC.
       * IDs are opaque strings; the client never builds or parses them.
-      * Auth: `Authorization: Bearer <token>` on every endpoint except register/login.
+      * Auth: `Authorization: Bearer <token>` on every endpoint except register/login/password-reset/demo.
       * Errors always use the `Error` schema below.
     Human-readable rules and rationale: see docs/API_CONTRACT.md.
 servers:
@@ -27,6 +27,7 @@ tags:
   - name: Workspaces
   - name: Tasks
   - name: PeerReviews
+  - name: Demo
 
 paths:
   /auth/register:
@@ -159,7 +160,26 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/User' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
         '422': { $ref: '#/components/responses/ValidationError' }
+
+  /demo:
+    get:
+      tags: [Demo]
+      summary: Public demo accounts (demo server only)
+      description: |
+        Since v1.3. Only a server started with DEMO_ENABLED=true answers 200: the sign-in screen then offers
+        one-click demo accounts with the published password. The demo data is replaced every night.
+        On such a server demo accounts get 403 DEMO_ACCOUNT when they try to change their name (PATCH /me)
+        or join a team outside the demo (POST /workspaces/join); a password reset for them sends nothing.
+      security: []
+      responses:
+        '200':
+          description: Demo accounts
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DemoInfo' }
+        '404': { $ref: '#/components/responses/NotFound' }
 
   /workspaces:
     get:
@@ -213,6 +233,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Workspace' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/ValidationError' }
@@ -463,7 +484,7 @@ components:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
     Forbidden:
-      description: Authenticated but not allowed, e.g. observer trying to write (FORBIDDEN, READ_ONLY_OBSERVER)
+      description: Authenticated but not allowed, e.g. observer trying to write (FORBIDDEN, READ_ONLY_OBSERVER, DEMO_ACCOUNT)
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
@@ -535,6 +556,22 @@ components:
       type: string
       enum: [low, medium, high, critical]
 
+    DemoInfo:
+      type: object
+      required: [password, accounts, resets]
+      properties:
+        password: { type: string, description: Shared password of every demo account }
+        resets: { type: string, enum: [daily], description: How often the demo data is replaced }
+        accounts:
+          type: array
+          items: { $ref: '#/components/schemas/DemoAccount' }
+    DemoAccount:
+      type: object
+      required: [email, fullName, role]
+      properties:
+        email: { type: string }
+        fullName: { type: string }
+        role: { type: string, description: 'Human-readable, e.g. "Student · PM"' }
     User:
       type: object
       required: [id, fullName, email, accountRole, createdAt, emailReminders]

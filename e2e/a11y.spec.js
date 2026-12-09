@@ -35,7 +35,7 @@ async function axeCheck(p, label) {
   await axeCheck(p, 'reset password');
   await p.click('text=Back to sign in'); await p.waitForSelector('#auth-form');
 
-  await h.demoLogin(p, 'Demo PM'); await p.waitForSelector('.task-card');
+  await h.demoLogin(p, 'Aruzhan Bekova'); await p.waitForSelector('.task-card');
   await axeCheck(p, 'board');
 
   await p.click('text=New Task'); await p.waitForSelector('#task-modal-form');
@@ -55,8 +55,8 @@ async function axeCheck(p, label) {
   await p.click('nav >> text=Instructor View'); await p.waitForSelector('text=Progress by member');
   await axeCheck(p, 'instructor view (student preview)');
 
-  await p.click('header button:has-text("Demo PM")'); await p.click('text=Sign out'); await p.waitForSelector('#auth-form');
-  await h.demoLogin(p, 'Demo Instructor'); await p.waitForSelector('h1:has-text("All teams")');
+  await p.click('header button:has-text("Aruzhan Bekova")'); await p.click('text=Sign out'); await p.waitForSelector('#auth-form');
+  await h.demoLogin(p, 'Elena Kim'); await p.waitForSelector('h1:has-text("All teams")');
   await axeCheck(p, 'all teams');
 
   await b.close();

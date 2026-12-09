@@ -26,6 +26,20 @@
     constructor(baseUrl) {
       this.baseUrl = String(baseUrl || '').replace(/\/+$/, '');
       this.mode = 'http';
+      this.demoAccounts = []; // filled by loadDemo() on a demo server
+      this.demoPassword = null;
+    }
+
+    /** Public demo accounts (GET /demo, contract v1.3). Only a demo server has them; never throws. */
+    async loadDemo() {
+      try {
+        const info = await this.request('GET', '/demo', undefined, { auth: false });
+        this.demoAccounts = Array.isArray(info && info.accounts) ? info.accounts : [];
+        this.demoPassword = info ? info.password : null;
+      } catch (e) {
+        this.demoAccounts = [];
+      }
+      return this.demoAccounts;
     }
 
     hasSession() { return !!tokenStore.get(); }

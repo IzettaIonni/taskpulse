@@ -30,6 +30,26 @@ deploy/restore.sh deploy/backups/taskpulse-20261208-031700.sql.gz
 
 Скрипт спросит подтверждение (нужно ввести `restore`), остановит API, восстановит базу одной транзакцией (при ошибке база остаётся прежней) и запустит API снова. Все данные заменяются содержимым копии.
 
+## Демо-аккаунты
+
+Для сдачи и показа на сервере включён демо-режим: на экране входа есть кнопки «Try the demo» (две учебные команды, закрытый Sprint 1 с peer review, текущий Sprint 2). Данные — `backend/app/demo.py`, пароль у всех демо-аккаунтов общий и опубликован.
+
+Включить (один раз):
+
+```bash
+echo 'DEMO_ENABLED=true' >> deploy/.env            # или поменять false на true
+docker compose up -d api                            # api перечитывает .env
+docker compose exec -T api python -m app.seed --demo-refresh
+```
+
+Каждую ночь посетители «ломают» демо, поэтому оно пересоздаётся по cron пользователя `deploy`:
+
+```
+47 4 * * * cd /home/deploy/taskpulse/deploy && docker compose exec -T api python -m app.seed --demo-refresh >> backups/demo-refresh.log 2>&1
+```
+
+`--demo-refresh` удаляет только демо-аккаунты (`*@demo.test`), команды `ws_demo`/`ws_demo2` и команды, которые создали демо-аккаунты, и вставляет данные заново; остальные пользователи и команды не трогаются. Чтобы это было безопасно, на демо-сервере демо-аккаунт не может сменить имя, сбросить пароль и вступить в чужую команду (`403 DEMO_ACCOUNT`, правило 13 в `docs/API_CONTRACT.md`). Без `DEMO_ENABLED=true` команда в production отказывается работать, а `GET /api/v1/demo` отвечает 404.
+
 ## Обновление
 
 ```bash

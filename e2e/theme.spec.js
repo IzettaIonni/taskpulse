@@ -17,7 +17,7 @@ async function axeSerious(p) {
     .map(v => `${v.id}×${v.nodes.length}: ${v.nodes.slice(0, 3).map(n => n.target.join(' ') + ' ' + ((n.any[0] && n.any[0].data && [n.any[0].data.fgColor, n.any[0].data.bgColor].join('/')) || '')).join(' ;; ')}`));
 }
 async function pick(p, label) {
-  if (!(await p.isVisible('[role=group][aria-label="Theme"]'))) await p.click('header button:has-text("Demo PM")');
+  if (!(await p.isVisible('[role=group][aria-label="Theme"]'))) await p.click('header button:has-text("Aruzhan Bekova")');
   await p.click(`[role=group][aria-label="Theme"] button:has-text("${label}")`);
   await p.waitForTimeout(100);
 }
@@ -29,7 +29,7 @@ async function pick(p, label) {
   await h.routeAssets(ctx);
   const p = await ctx.newPage();
   await p.goto(h.URL); await p.waitForSelector('#auth-form');
-  await h.demoLogin(p, 'Demo PM'); await p.waitForSelector('.task-card'); await settled(p);
+  await h.demoLogin(p, 'Aruzhan Bekova'); await p.waitForSelector('.task-card'); await settled(p);
   ok('light by default on a light system', !(await isDark(p)));
 
   await pick(p, 'Dark');

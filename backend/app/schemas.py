@@ -424,3 +424,16 @@ class PeerReviewSummaryOut(CamelModel):
     sprint: str
     members: list[SummaryMember]
     comments: list[SummaryComment]
+
+
+# ---------- demo (contract v1.3) ----------
+class DemoAccountOut(CamelModel):
+    email: str
+    full_name: str
+    role: str
+
+
+class DemoInfoOut(CamelModel):
+    password: str
+    accounts: list[DemoAccountOut]
+    resets: str

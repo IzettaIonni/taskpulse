@@ -15,6 +15,7 @@ from app.ids import new_id
 from app.config import Settings, get_settings
 from app.ratelimit import login_limiter, reset_limiter
 from app.reminders import send_email
+from app.routers.demo import forbid_for_demo, is_demo_account
 from app.schemas import (LoginIn, PasswordResetConfirmIn, PasswordResetIn, RegisterIn, SessionOut, UpdateMeIn,
                          UserOut)
 from app.security import (DUMMY_HASH, bearer_token, current_user, hash_password, hash_token, issue_session,
@@ -91,7 +92,7 @@ def request_password_reset(body: PasswordResetIn, request: Request, db: Db, back
         return Response(status_code=204)
     reset_limiter.fail(key)
     user = db.execute(select(models.User).where(models.User.email == body.email)).scalar_one_or_none()
-    if user is not None:
+    if user is not None and not is_demo_account(user):  # the shared demo password must keep working
         token = secrets.token_urlsafe(32)
         now = datetime.now(timezone.utc)
         db.add(models.PasswordReset(token_hash=hash_token(token), user_id=user.id, created_at=now,
@@ -139,6 +140,7 @@ def update_me(body: UpdateMeIn, db: Db, me: models.User = Depends(current_user))
     if not fields:
         raise errors.validation({"_": "Nothing to update."})
     if "full_name" in fields:
+        forbid_for_demo(me, "change their name")
         if body.full_name is None:
             raise errors.validation({"fullName": "Full name must be 2–80 characters."})
         me.full_name = body.full_name

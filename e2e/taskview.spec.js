@@ -12,7 +12,7 @@ const strip = (t) => ({ title: t.title, description: t.description, status: t.st
   await h.routeAssets(ctx);
   const p = await ctx.newPage();
   await p.goto(h.URL); await p.waitForSelector('#auth-form');
-  await h.demoLogin(p, 'Demo PM'); await p.waitForSelector('.task-card');
+  await h.demoLogin(p, 'Aruzhan Bekova'); await p.waitForSelector('.task-card');
   await p.waitForFunction(() => !store.loadingWs && ui.pending === 0);
 
   await p.locator('.task-card', { hasText: 'Kanban board with RACI' }).locator('h4').click();
@@ -20,8 +20,8 @@ const strip = (t) => ({ title: t.title, description: t.description, status: t.st
   const view = await p.textContent('#task-view');
   ok('clicking a card opens a read-only view', !(await p.$('#task-modal-form')));
   ok('view shows status, priority and due date', /In Progress/.test(view) && /Critical/i.test(view) && /Due/.test(view));
-  ok('view names R, A, C and I', /Responsible[\s\S]*Demo Developer/.test(view) && /Consulted[\s\S]*Demo Designer/.test(view) && /Informed[\s\S]*Demo PM/.test(view));
-  ok('view shows the full description', view.includes('Due Date Highlight.'));
+  ok('view names R, A, C and I', /Responsible[\s\S]*Daniyar Seitkali/.test(view) && /Consulted[\s\S]*Madina Akhmetova/.test(view) && /Informed[\s\S]*Timur Zhakupov/.test(view));
+  ok('view shows the full description', view.includes('needed a second design pass.'));
   await p.click('#task-view button:has-text("Edit")'); await p.waitForSelector('#task-modal-form');
   ok('Edit switches to the form', (await p.inputValue('#tm-title')).startsWith('Kanban board with RACI'));
   await p.keyboard.press('Escape');
@@ -43,8 +43,8 @@ const strip = (t) => ({ title: t.title, description: t.description, status: t.st
   ok('Undo moves the card back', await p.locator('section[aria-label="To Do"] .task-card', { hasText: 'Prepare final demo script' }).count() === 1);
 
   // Observers: view only.
-  await p.click('header button:has-text("Demo PM")'); await p.click('text=Sign out'); await p.waitForSelector('#auth-form');
-  await h.demoLogin(p, 'Demo Instructor'); await p.waitForSelector('nav[aria-label="Sections"]');
+  await p.click('header button:has-text("Aruzhan Bekova")'); await p.click('text=Sign out'); await p.waitForSelector('#auth-form');
+  await h.demoLogin(p, 'Elena Kim'); await p.waitForSelector('nav[aria-label="Sections"]');
   await p.click('nav >> text=Kanban Board'); await p.waitForSelector('.task-card');
   await p.locator('.task-card').first().locator('h4').click(); await p.waitForSelector('#task-view');
   ok('observers get no Edit or Delete', !(await p.isVisible('#task-view button:has-text("Edit")')) && !(await p.$('#btn-delete-task')));

@@ -13,14 +13,14 @@ const todo = (p) => p.$$eval('section[aria-label="To Do"] .task-card h4', hs => 
   await h.routeAssets(ctx);
   const p = await ctx.newPage();
   await p.goto(h.URL); await p.waitForSelector('#auth-form');
-  await h.demoLogin(p, 'Demo PM'); await p.waitForSelector('.task-card'); await settled(p);
+  await h.demoLogin(p, 'Aruzhan Bekova'); await p.waitForSelector('.task-card'); await settled(p);
 
   const card = p.locator('.task-card', { hasText: 'Usability test' });
-  const r = card.locator('[aria-label="Responsible: Demo QA"]');
-  const a = card.locator('[aria-label="Accountable: Demo PM"]');
+  const r = card.locator('[aria-label="Responsible: Timur Zhakupov"]');
+  const a = card.locator('[aria-label="Accountable: Aruzhan Bekova"]');
   ok('card shows R as an avatar named for assistive tech', await r.count() === 1 && /^[A-Z]{2}$/.test((await r.locator('[data-initials]').textContent()).trim()));
   ok('card shows A as an avatar named for assistive tech', await a.count() === 1);
-  ok('full names are in the tooltip', (await r.getAttribute('title')) === 'Responsible: Demo QA');
+  ok('full names are in the tooltip', (await r.getAttribute('title')) === 'Responsible: Timur Zhakupov');
 
   await p.evaluate(async () => {
     const d = new Date(); d.setDate(d.getDate() + 1);

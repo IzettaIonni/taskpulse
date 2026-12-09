@@ -13,7 +13,7 @@ const inCol = (p, col, title) => p.locator(`section[aria-label="${col}"] .task-c
   await h.routeAssets(ctx);
   const p = await ctx.newPage();
   await p.goto(h.URL); await p.waitForSelector('#auth-form');
-  await h.demoLogin(p, 'Demo PM'); await p.waitForSelector('.task-card'); await settled(p);
+  await h.demoLogin(p, 'Aruzhan Bekova'); await p.waitForSelector('.task-card'); await settled(p);
   ok('no limits by default: header shows a plain count', !(await p.$('section[aria-label="In Progress"] [data-wip]')));
 
   await p.evaluate(() => openRosterModal()); await p.waitForSelector('#ws-settings-form');

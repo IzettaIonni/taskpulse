@@ -57,7 +57,7 @@ const ok = (n, c, extra = '') => results.push(`${c ? 'PASS' : 'FAIL'}  ${n}${ext
   ok('register: EMAIL_TAKEN shown under email', (await p.textContent('#au-email-error')).includes('already registered'));
 
   // 5. Join: bad format, not found
-  await p.click('text=Sign In'); await h.demoLogin(p, 'Demo PM'); await p.waitForSelector('.task-card');
+  await p.click('text=Sign In'); await h.demoLogin(p, 'Aruzhan Bekova'); await p.waitForSelector('.task-card');
   await p.click('header >> text=Join'); await p.fill('#jw-code', 'abc');
   await p.click('#join-ws-form button[type=submit]'); await p.waitForTimeout(150);
   ok('join: bad format flagged', (await p.textContent('#jw-code-error')).includes('not a valid code'));

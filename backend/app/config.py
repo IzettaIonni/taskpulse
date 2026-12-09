@@ -13,6 +13,9 @@ class Settings(BaseSettings):
     bcrypt_rounds: int = 12
     cors_origins: list[str] = []
     contract_path: str = "../docs/openapi.yaml"
+    # Public demo server: GET /demo lists the demo accounts and their published password (app/demo.py), and those
+    # accounts can't rename themselves, reset the password or join other teams. Data: python -m app.seed --demo-refresh.
+    demo_enabled: bool = False
 
     scheduler_enabled: bool = True   # hourly jobs: session cleanup, and reminders if enabled (tests turn it off)
     reminders_enabled: bool = True

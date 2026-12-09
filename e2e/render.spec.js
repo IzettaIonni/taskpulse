@@ -11,7 +11,7 @@ const ok = (n, c, extra = '') => results.push(`${c ? 'PASS' : 'FAIL'}  ${n}${ext
   await h.routeAssets(ctx);
   const p = await ctx.newPage();
   await p.goto(h.URL); await p.waitForSelector('#auth-form');
-  await h.demoLogin(p, 'Demo PM'); await p.waitForSelector('.task-card');
+  await h.demoLogin(p, 'Aruzhan Bekova'); await p.waitForSelector('.task-card');
   await p.waitForFunction(() => !store.loadingWs && ui.pending === 0);
 
   await p.evaluate(() => { window.__header = document.querySelector('header'); window.__footer = document.querySelector('footer'); });

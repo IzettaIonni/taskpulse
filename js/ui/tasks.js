@@ -94,7 +94,7 @@ function openTaskView(taskId) {
       <div class="flex flex-wrap items-center gap-2 mb-4">
         <span class="px-2 py-0.5 rounded-md text-xs font-semibold bg-slate-100 text-slate-700">${esc(columnLabel(task.status))}</span>
         <span class="px-2 py-0.5 rounded-md text-xs font-bold uppercase ${prio.cls}">${esc(prio.label)}</span>
-        <span class="text-xs font-medium ${ds.type === 'overdue' ? 'text-red-600 font-bold' : (ds.type === 'soon' ? 'text-amber-700' : 'text-slate-600')}">${esc(ds.type === 'normal' ? `Due ${task.dueDate}` : ds.label)}</span>
+        <span class="text-xs font-medium ${ds.type === 'overdue' ? 'text-red-600 font-bold' : (ds.type === 'soon' ? 'text-amber-700' : 'text-slate-600')}">${esc(ds.type === 'normal' ? `Due ${task.dueDate}` : `${ds.label} · Due ${task.dueDate}`)}</span>
       </div>
       ${task.description
         ? `<p class="text-sm text-slate-700 whitespace-pre-line mb-4">${esc(task.description)}</p>`

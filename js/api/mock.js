@@ -7,7 +7,7 @@
  * Passwords are stored in plain text — acceptable ONLY for a local mock, never for a real backend.
  */
 (function () {
-  const DB_KEY = 'taskpulse.mockdb.v2';
+  const DB_KEY = 'taskpulse.mockdb.v3';
   const MAX_MEMBERS = 6;
   const PROJECT_ROLES = ['PM', 'DEV', 'UX', 'QA', 'OTHER'];
   const STATUSES = ['todo', 'in_progress', 'review', 'done'];
@@ -53,52 +53,104 @@
     if (Object.keys(details).length > 0) throw err.validation(details);
   }
 
-  // ---------- seed (clearly labelled sample data, based on the Charter plan) ----------
+  // ---------- seed: the same demo data as backend/app/demo.py (keep them in sync) ----------
+  const DEMO_USERS = [
+    ['u_demo_pm', 'Aruzhan Bekova', 'pm@demo.test', 'student'],
+    ['u_demo_dev', 'Daniyar Seitkali', 'dev@demo.test', 'student'],
+    ['u_demo_ux', 'Madina Akhmetova', 'ux@demo.test', 'student'],
+    ['u_demo_qa', 'Timur Zhakupov', 'qa@demo.test', 'student'],
+    ['u_demo_inst', 'Elena Kim', 'instructor@demo.test', 'instructor'],
+    ['u_demo2_pm', 'Alikhan Nurlanov', 'pm2@demo.test', 'student'],
+    ['u_demo2_dev', 'Saule Omarova', 'dev2@demo.test', 'student'],
+    ['u_demo2_ux', 'Yerlan Abenov', 'ux2@demo.test', 'student']
+  ];
+  const DEMO_SIGN_IN = [
+    ['pm@demo.test', 'Student · PM'], ['dev@demo.test', 'Student · DEV'],
+    ['qa@demo.test', 'Student · QA'], ['instructor@demo.test', 'Instructor · read-only']
+  ];
+
   function createSeed() {
-    const t = nowIso();
-    const users = [
-      { id: 'u_demo_pm', fullName: 'Demo PM', email: 'pm@demo.test', accountRole: 'student' },
-      { id: 'u_demo_dev', fullName: 'Demo Developer', email: 'dev@demo.test', accountRole: 'student' },
-      { id: 'u_demo_ux', fullName: 'Demo Designer', email: 'ux@demo.test', accountRole: 'student' },
-      { id: 'u_demo_qa', fullName: 'Demo QA', email: 'qa@demo.test', accountRole: 'student' },
-      { id: 'u_demo_inst', fullName: 'Demo Instructor', email: 'instructor@demo.test', accountRole: 'instructor' }
-    ].map(u => ({ ...u, password: DEMO_PASSWORD, createdAt: t }));
+    const now = Date.now();
+    const ago = (days, seconds = 0) => new Date(now - days * 864e5 - seconds * 1000).toISOString();
+    const users = DEMO_USERS.map(([id, fullName, email, accountRole]) => ({ id, fullName, email, accountRole, password: DEMO_PASSWORD, createdAt: ago(30) }));
 
-    const ws = {
-      id: 'ws_demo',
-      name: 'TaskPulse Demo (sample data)',
-      courseCode: 'PjM 101',
-      inviteCode: 'TP-DEMO',
-      currentSprint: 'Sprint 1',
-      ownerId: 'u_demo_pm',
-      createdAt: t
-    };
+    const sprints = ['Sprint 1', 'Sprint 2'];
+    const workspaces = [
+      ['ws_demo', 'TaskPulse · Group 11', 'TP-DEMO', 'u_demo_pm'],
+      ['ws_demo2', 'Campus Eats · Group 7', 'TP-EATS', 'u_demo2_pm']
+    ].map(([id, name, inviteCode, ownerId]) => ({ id, name, courseCode: 'PjM 101', inviteCode, currentSprint: sprints[1], sprints: [...sprints], ownerId, createdAt: ago(28) }));
 
-    const memberships = [
-      ['u_demo_pm', 'owner', 'PM'],
-      ['u_demo_dev', 'member', 'DEV'],
-      ['u_demo_ux', 'member', 'UX'],
-      ['u_demo_qa', 'member', 'QA'],
-      ['u_demo_inst', 'observer', null]
-    ].map(([userId, memberRole, projectRole]) => ({ workspaceId: ws.id, userId, memberRole, projectRole, joinedAt: t }));
+    const memberRows = [
+      ['ws_demo', 'u_demo_pm', 'owner', 'PM'], ['ws_demo', 'u_demo_dev', 'member', 'DEV'],
+      ['ws_demo', 'u_demo_ux', 'member', 'UX'], ['ws_demo', 'u_demo_qa', 'member', 'QA'],
+      ['ws_demo', 'u_demo_inst', 'observer', null],
+      ['ws_demo2', 'u_demo2_pm', 'owner', 'PM'], ['ws_demo2', 'u_demo2_dev', 'member', 'DEV'],
+      ['ws_demo2', 'u_demo2_ux', 'member', 'UX'], ['ws_demo2', 'u_demo_inst', 'observer', null]
+    ];
+    const memberships = memberRows.map(([workspaceId, userId, memberRole, projectRole], i) =>
+      ({ workspaceId, userId, memberRole, projectRole, joinedAt: ago(27, memberRows.length - i) }));
 
-    const raci = (r, a, c = [], i = []) => ({ responsibleId: r, accountableId: a, consultedIds: c, informedIds: i });
-    const task = (id, title, description, status, priority, due, r) => ({
-      id, workspaceId: ws.id, title, description, status, priority, dueDate: relDate(due), raci: r,
-      createdBy: 'u_demo_pm', createdAt: t, updatedAt: t, completedAt: status === 'done' ? t : null
+    const T = [
+      ['t_demo_1', 'ws_demo', 'Approve Project Charter and MVP scope', 'Charter v1.2 signed off by the sponsor: goals, Must/Should scope, RACI matrix and the 6-week timeline.', 'done', 'high', -20, 'u_demo_pm', 'u_demo_pm', ['u_demo_dev', 'u_demo_ux', 'u_demo_qa'], []],
+      ['t_demo_2', 'ws_demo', 'Write user stories and acceptance criteria for Must features', 'Given/When/Then criteria for the 5 Must features, walked through at the Monday stand-up.', 'done', 'high', -14, 'u_demo_qa', 'u_demo_pm', ['u_demo_dev'], []],
+      ['t_demo_3', 'ws_demo', 'Implement sign-up, sign-in and user profile', 'Register, sign in, edit the profile. Passwords hashed with bcrypt, sessions expire after 30 days.', 'done', 'critical', -6, 'u_demo_dev', 'u_demo_pm', ['u_demo_ux'], ['u_demo_qa']],
+      ['t_demo_4', 'ws_demo', 'Implement group workspace with invite codes', 'Create a workspace, share its TP-XXXX invite code, at most 6 members. Waiting for code review by Aruzhan.', 'review', 'critical', 1, 'u_demo_dev', 'u_demo_pm', ['u_demo_ux'], []],
+      ['t_demo_5', 'ws_demo', 'Kanban board with RACI tags and due dates', 'Four columns with drag & drop, R/A chips on every card, overdue and next-24h highlights. Slipped a day: the RACI picker needed a second design pass.', 'in_progress', 'critical', -1, 'u_demo_dev', 'u_demo_pm', ['u_demo_ux'], ['u_demo_qa']],
+      ['t_demo_6', 'ws_demo', 'Usability test of the main flow with 5 students', 'Five students from another group run sign-up → join → create a task. Success: 4 of 5 finish without help.', 'todo', 'high', 7, 'u_demo_qa', 'u_demo_pm', ['u_demo_ux'], ['u_demo_dev']],
+      ['t_demo_7', 'ws_demo', 'Prepare final demo script', '10-minute walkthrough for the defense: board → RACI → deadlines → peer review → instructor view.', 'todo', 'medium', 12, 'u_demo_pm', 'u_demo_pm', ['u_demo_dev', 'u_demo_ux', 'u_demo_qa'], []],
+      ['t_demo2_1', 'ws_demo2', 'Interview 8 students about canteen queues', 'Lunch-break interviews in the main building; top pain: 15+ minutes in line between classes.', 'done', 'high', -18, 'u_demo2_ux', 'u_demo2_pm', ['u_demo2_dev'], []],
+      ['t_demo2_2', 'ws_demo2', 'Menu API with daily dishes and prices', 'Canteen staff update the menu from a simple form; the app reads it every morning.', 'done', 'critical', -9, 'u_demo2_dev', 'u_demo2_pm', ['u_demo2_ux'], []],
+      ['t_demo2_3', 'ws_demo2', 'Clickable prototype of the pre-order flow', 'Figma: pick dishes → choose a pickup slot → pay at the counter. Tested with 3 classmates.', 'done', 'high', -4, 'u_demo2_pm', 'u_demo2_ux', ['u_demo2_dev'], []],
+      ['t_demo2_4', 'ws_demo2', 'Pickup slots: 10-minute windows with a capacity limit', 'At most 20 orders per slot so the counter is never overloaded.', 'in_progress', 'high', 3, 'u_demo2_dev', 'u_demo2_pm', ['u_demo2_ux'], []],
+      ['t_demo2_5', 'ws_demo2', 'Pilot with the canteen on Friday', 'One lunch break, paper backup ready. Measure: average wait time before and after.', 'todo', 'medium', 9, 'u_demo2_pm', 'u_demo2_pm', ['u_demo2_dev', 'u_demo2_ux'], []]
+    ];
+    const tasks = T.map(([id, workspaceId, title, description, status, priority, due, r, a, c, i], n) => {
+      const created = ago(0, T.length - n); // a second apart, all in the past: new tasks sort after the sample ones
+      return {
+        id, workspaceId, title, description, status, priority, dueDate: relDate(due),
+        raci: { responsibleId: r, accountableId: a, consultedIds: c, informedIds: i },
+        createdBy: workspaces.find(w => w.id === workspaceId).ownerId, createdAt: created, updatedAt: created,
+        completedAt: status === 'done' ? created : null
+      };
     });
 
-    const tasks = [
-      task('t_demo_1', 'Approve Project Charter and MVP scope', 'Sample task. Charter, Must/Should list and RACI approved with the sponsor.', 'done', 'high', -20, raci('u_demo_pm', 'u_demo_pm', ['u_demo_dev', 'u_demo_ux', 'u_demo_qa'])),
-      task('t_demo_2', 'Write user stories and acceptance criteria for Must features', 'Sample task. Given/When/Then criteria for the 5 Must features.', 'done', 'high', -14, raci('u_demo_qa', 'u_demo_pm', ['u_demo_dev'])),
-      task('t_demo_3', 'Implement sign-up, sign-in and user profile', 'Sample task. Must feature: User Auth & Profiles.', 'done', 'critical', -6, raci('u_demo_dev', 'u_demo_dev', ['u_demo_ux'], ['u_demo_pm'])),
-      task('t_demo_4', 'Implement group workspace with invite codes', 'Sample task. Must feature: Group Workspace Creation (2–6 members).', 'review', 'critical', 1, raci('u_demo_dev', 'u_demo_pm', ['u_demo_ux'])),
-      task('t_demo_5', 'Kanban board with RACI tags and due dates', 'Sample task. Must features: Kanban Task Board, RACI Role Assignment, Due Date Highlight.', 'in_progress', 'critical', -1, raci('u_demo_dev', 'u_demo_dev', ['u_demo_ux'], ['u_demo_pm'])),
-      task('t_demo_6', 'Usability test of the main flow with 5 students', 'Sample task. Target: at least 4 of 5 complete the flow without help.', 'todo', 'high', 7, raci('u_demo_qa', 'u_demo_pm', ['u_demo_ux'], ['u_demo_dev'])),
-      task('t_demo_7', 'Prepare final demo script', 'Sample task.', 'todo', 'medium', 12, raci('u_demo_pm', 'u_demo_pm', ['u_demo_dev', 'u_demo_ux', 'u_demo_qa']))
+    const S1 = 'Sprint 1', S2 = 'Sprint 2';
+    const R = [
+      ['ws_demo', S1, 'u_demo_pm', 'u_demo_dev', 5, 4, 4, 'Auth was ready two days early. Please post blockers in the chat sooner.'],
+      ['ws_demo', S1, 'u_demo_pm', 'u_demo_ux', 4, 5, 5, 'Wireframes made the scope discussion with the sponsor much easier.'],
+      ['ws_demo', S1, 'u_demo_pm', 'u_demo_qa', 4, 4, 5, 'Acceptance criteria were clear and on time.'],
+      ['ws_demo', S1, 'u_demo_dev', 'u_demo_pm', 4, 5, 5, 'Stand-ups stay short and useful. Keep the backlog this tidy.'],
+      ['ws_demo', S1, 'u_demo_dev', 'u_demo_ux', 4, 4, 4, 'Designs were easy to build; a few states (empty, error) were missing.'],
+      ['ws_demo', S1, 'u_demo_dev', 'u_demo_qa', 5, 4, 4, 'Found the session bug before the demo — thank you.'],
+      ['ws_demo', S1, 'u_demo_ux', 'u_demo_pm', 5, 5, 4, 'Great with the sponsor. The sprint goal changed once mid-sprint, though.'],
+      ['ws_demo', S1, 'u_demo_ux', 'u_demo_dev', 5, 3, 4, 'Strong code. More comments in pull requests would help me review the UI.'],
+      ['ws_demo', S1, 'u_demo_ux', 'u_demo_qa', 4, 5, 4, 'Test notes with screenshots are very helpful.'],
+      ['ws_demo', S1, 'u_demo_qa', 'u_demo_pm', 4, 5, 5, 'Always knows who does what. RACI on every task helps a lot.'],
+      ['ws_demo', S1, 'u_demo_qa', 'u_demo_dev', 5, 3, 4, 'Fast fixes. Please reply in the chat when a bug is picked up.'],
+      ['ws_demo', S1, 'u_demo_qa', 'u_demo_ux', 4, 4, 5, ''],
+      ['ws_demo', S2, 'u_demo_qa', 'u_demo_pm', 5, 5, 4, 'Kept us focused when the board task slipped.'],
+      ['ws_demo', S2, 'u_demo_qa', 'u_demo_dev', 4, 3, 3, 'The board slipped a day; tell the team earlier next time.'],
+      ['ws_demo', S2, 'u_demo_qa', 'u_demo_ux', 5, 4, 4, 'The RACI picker redesign is much clearer.'],
+      ['ws_demo', S2, 'u_demo_ux', 'u_demo_pm', 4, 5, 5, ''],
+      ['ws_demo2', S1, 'u_demo2_pm', 'u_demo2_dev', 4, 4, 5, 'Menu API works reliably.'],
+      ['ws_demo2', S1, 'u_demo2_pm', 'u_demo2_ux', 5, 4, 4, 'Interview notes were excellent.'],
+      ['ws_demo2', S1, 'u_demo2_dev', 'u_demo2_pm', 4, 5, 4, ''],
+      ['ws_demo2', S1, 'u_demo2_dev', 'u_demo2_ux', 4, 4, 4, 'Clear personas.'],
+      ['ws_demo2', S1, 'u_demo2_ux', 'u_demo2_pm', 4, 5, 5, 'Good planning.'],
+      ['ws_demo2', S1, 'u_demo2_ux', 'u_demo2_dev', 5, 4, 4, ''],
+      ['ws_demo2', S2, 'u_demo2_pm', 'u_demo2_dev', 5, 4, 5, 'Slots logic is solid.'],
+      ['ws_demo2', S2, 'u_demo2_pm', 'u_demo2_ux', 5, 5, 4, 'The prototype convinced the canteen manager.'],
+      ['ws_demo2', S2, 'u_demo2_dev', 'u_demo2_pm', 4, 5, 5, ''],
+      ['ws_demo2', S2, 'u_demo2_dev', 'u_demo2_ux', 5, 4, 5, ''],
+      ['ws_demo2', S2, 'u_demo2_ux', 'u_demo2_pm', 5, 5, 5, 'Organised the pilot really well.'],
+      ['ws_demo2', S2, 'u_demo2_ux', 'u_demo2_dev', 4, 4, 5, '']
     ];
+    const reviews = R.map(([workspaceId, sprint, reviewerId, revieweeId, technical, communication, reliability, comment], n) => ({
+      id: `pr_demo_${n + 1}`, workspaceId, sprint, reviewerId, revieweeId, technical, communication, reliability, comment,
+      createdAt: ago(sprint === S1 ? 9 : 2)
+    }));
 
-    return { version: 2, users, sessions: {}, workspaces: [ws], memberships, tasks, reviews: [] };
+    return { version: 3, users, sessions: {}, workspaces, memberships, tasks, reviews };
   }
 
   // ---------- persistence ----------
@@ -107,7 +159,7 @@
       const raw = localStorage.getItem(DB_KEY);
       if (raw) {
         const db = JSON.parse(raw);
-        if (db && db.version === 2) return db;
+        if (db && db.version === 3) return db;
       }
     } catch (e) { /* fall through to seed */ }
     const db = createSeed();
@@ -230,12 +282,7 @@
     constructor({ latencyMs = 150 } = {}) {
       this.latencyMs = latencyMs;
       this.mode = 'mock';
-      this.demoAccounts = [
-        { email: 'pm@demo.test', label: 'Demo PM', role: 'Student · PM' },
-        { email: 'dev@demo.test', label: 'Demo Developer', role: 'Student · DEV' },
-        { email: 'qa@demo.test', label: 'Demo QA', role: 'Student · QA' },
-        { email: 'instructor@demo.test', label: 'Demo Instructor', role: 'Instructor · read-only' }
-      ];
+      this.demoAccounts = DEMO_SIGN_IN.map(([email, role]) => ({ email, fullName: DEMO_USERS.find(u => u[2] === email)[1], role }));
       this.demoPassword = DEMO_PASSWORD;
     }
 
